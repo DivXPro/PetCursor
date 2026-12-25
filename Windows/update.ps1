@@ -32,8 +32,17 @@ try {
     [void][IO.Directory]::CreateDirectory($stage)
     $zip = Join-Path $stage $name
     Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/DivXPro/PetCursor/releases/download/$tag/$name" -OutFile $zip -TimeoutSec 300
-    if ('sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $asset.digest) {throw (Localize '下载校验失败' "Checksum mismatch")}
-    Expand-Archive -LiteralPath $zip -DestinationPath $stage
+    $stream = [IO.File]::OpenRead($zip)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+    if (("sha256:" + $digest) -ne $asset.digest) {throw (Localize '下载校验失败' "Checksum mismatch")}
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage)
     $files = 'PetCursor.exe','PetCursor.dat'
     foreach ($file in $files) {
         if (!(Test-Path -LiteralPath "$stage\PetCursor\$file" -PathType Leaf)) {throw (Localize '安装包不完整' "Incomplete package")}
@@ -59,5 +68,6 @@ try {
     }
     Remove-Item -LiteralPath $stage -Recurse -Force
 } catch {
+    if ($env:PET_TEST_LOG) { [IO.File]::WriteAllText($env:PET_TEST_LOG, $_.Exception.Message + $_.ScriptStackTrace) }
     if ($manual) {Notify ((Localize "更新失败，" "Update failed. ") + $_.Exception.Message)}
 }

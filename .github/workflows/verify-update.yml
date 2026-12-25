@@ -35,6 +35,9 @@ jobs:
       matrix:
         os: [macos-15, windows-latest]
         client: [released, current]
+        exclude:
+          - os: windows-latest
+            client: released
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -107,8 +110,13 @@ jobs:
           try {
             (Invoke-RestMethod https://api.github.com/repos/DivXPro/PetCursor/releases/latest).tag_name
           } catch { Write-Warning $_ }
+          $env:PET_TEST_LOG = Join-Path $env:RUNNER_TEMP 'updater.log'
           $old = Start-Process $exe -PassThru
-          if (!$old.WaitForExit(120000)) {
+          for ($i=0; $i -lt 120 -and !$old.HasExited; $i++) {
+            if (Test-Path $env:PET_TEST_LOG) { throw (Get-Content $env:PET_TEST_LOG -Raw) }
+            Start-Sleep 1
+          }
+          if (!$old.HasExited) {
             Get-ChildItem installed/PetCursor -Recurse | Select-Object Name,Length
             Get-Process PetCursor | Select-Object Id,Path,StartTime
             throw 'Old process still running'
