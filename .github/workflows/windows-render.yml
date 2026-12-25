@@ -2,7 +2,7 @@ name: Windows rendering
 on:
   workflow_dispatch:
   push:
-    branches: [fix/windows-frame-pacing]
+    branches: [fix/windows-frame-pacing, perf/gpu]
 permissions:
   contents: read
 jobs:
@@ -20,10 +20,25 @@ jobs:
         timeout-minutes: 8
       - run: bash Windows/render-check.sh
         timeout-minutes: 5
+      - uses: actions/checkout@v4
+        with:
+          ref: a87b79e5e16ea067ec5c9a08b5a16e107389fa70
+          path: baseline
+          fetch-depth: 1
+      - name: Build PNG baseline
+        run: |
+          cd baseline
+          mkdir -p .build
+          ln -s "$GITHUB_WORKSPACE/.build/win" .build/win
+          bash Windows/build.sh
+          bash Windows/render-check.sh
+          mkdir -p ../.build/Windows/PetCursor/previous
+          cp .build/Windows/PetCursor/{render-check.exe,PetCursor.dat} ../.build/Windows/PetCursor/previous/
       - uses: actions/upload-artifact@v4
         with:
           name: render-check
           path: |
+            .build/Windows/PetCursor/previous/
             .build/Windows/PetCursor/render-check.exe
             .build/Windows/PetCursor/PetCursor.exe
             .build/Windows/PetCursor/PetCursor.dat
@@ -37,6 +52,10 @@ jobs:
           name: render-check
       - shell: pwsh
         run: |
+          Push-Location previous
+          ./render-check.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline failed' }
+          Pop-Location
           ./render-check.exe
           if ($LASTEXITCODE -ne 0) { throw "Render check failed: $LASTEXITCODE" }
           $app = Start-Process ./PetCursor.exe -PassThru

@@ -7,7 +7,8 @@ int main(){
     REQUIRE(atlas.open(L"PetCursor.dat"));
     REQUIRE(surface.init());
     audio::audible=false;
-    REQUIRE(!atlas.get(0,0,-1,0)&&!atlas.get(0,0,8,0));
+    REQUIRE(gpu.init());
+    printf("D3D11 software=%d\n",gpu.software);
     std::vector<double> times;
     unsigned directions=0;
     for(int pet=0;pet<12;pet++){
@@ -20,7 +21,7 @@ int main(){
             m.step(point,1+i/60.);
             REQUIRE(m.dir>=0&&m.dir<8);
             directions|=1u<<m.dir;
-            REQUIRE(atlas.get(coat,m.clip,m.dir,m.index));
+
             {
                 Bitmap frame(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)surface.bits);
                 Graphics g(&frame);
@@ -28,8 +29,8 @@ int main(){
                 int id=(i/32)%cursorCount;
                 auto& shape=transition.step(cursor::glyphs[id],1+times.size()/60.,false);
                 drawCursor(g,shape,W/2,H/2,transition.duration==0?id:-1);
-                drawPet(g,m.clip,m.dir,m.index,96,32,192,168);
-                REQUIRE(g.GetLastStatus()==Ok);
+                drawPet(g,m.clip,m.dir,m.index,96,32,192,168,m.yaw-pi/2,m.phase/atlas.clips[m.clip].duration);
+                REQUIRE(!renderFailed&&g.GetLastStatus()==Ok);
             }
             times.push_back((now()-start)*1000);
         }

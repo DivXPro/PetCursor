@@ -1,5 +1,5 @@
 #include "headers.h"
-#include "../Sources/PetArt/include/PetArt.h"
+
 
 const bool chinese=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_CHINESE;
 const wchar_t* ui(const wchar_t* zh,const wchar_t* en){return chinese?zh:en;}
@@ -18,74 +18,7 @@ constexpr int W=384,H=320;
 constexpr wchar_t runKey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const wchar_t* labels[]={ui(L"待机",L"Idle"),ui(L"行走",L"Walk"),ui(L"奔跑",L"Run"),ui(L"坐下",L"Sit"),ui(L"加载",L"Loading"),ui(L"趴下",L"Lie"),ui(L"睡觉",L"Sleep"),ui(L"醒来",L"Wake"),ui(L"左爪",L"Left"),ui(L"右爪",L"Right"),ui(L"双爪",L"Both"),ui(L"转圈摔倒",L"Spin"),ui(L"呼噜转身",L"Purr"),ui(L"伸展",L"Stretch"),ui(L"喵叫",L"Meow"),ui(L"翻滚",L"Roll")};
 struct Clip {unsigned count;float duration;};
-struct Atlas {
-    HANDLE file=INVALID_HANDLE_VALUE,map=nullptr;
-    const BYTE* bytes=nullptr;
-    Clip clips[16];
-    unsigned offsets[42817],base[16];
-    bool originals=false;
-    struct Entry {
-        int id=-1;
-        Bitmap* image=nullptr;
-        unsigned long long used=0;
-    } cache[192];
-    unsigned long long serial=0;
-    bool open(const wchar_t* path){
-        file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
-        if(file==INVALID_HANDLE_VALUE)return false;
-        DWORD size=GetFileSize(file,nullptr);
-        if(size<132+10705*sizeof(unsigned))return false;
-        map=CreateFileMappingW(file,nullptr,PAGE_READONLY,0,0,nullptr);
-        if(!map)return false;
-        bytes=(const BYTE*)MapViewOfFile(map,FILE_MAP_READ,0,0,0);
-        if(!bytes)return false;
-        originals=memcmp(bytes,"PET3",4)==0;
-        if(!originals&&memcmp(bytes,"PET2",4))return false;
-        unsigned entries=originals?42816:10704;
-        if(size<132+(entries+1)*sizeof(unsigned))return false;
-        memcpy(clips,bytes+4,sizeof clips);
-        memcpy(offsets,bytes+132,(entries+1)*sizeof(unsigned));
-        unsigned n=0;
-        for(int i=0;i<16;i++){
-            auto c=clips[i];
-            if(!c.count||c.count>64||!(c.duration>0&&c.duration<10))return false;
-            base[i]=n;n+=8*c.count;
-        }
-        if(n!=3568||offsets[entries]!=size)return false;
-        for(int i=0;i<entries;i++)if(offsets[i]>=offsets[i+1])return false;
-        return true;
-    }
-    Bitmap* get(int coat,int clip,int dir,int frame){
-        if(coat<0||coat>=(originals?12:2)||clip<0||clip>=16||dir<0||dir>=8||frame<0)return nullptr;
-        int id=coat*3568+base[clip]+dir*clips[clip].count+frame%clips[clip].count;
-        Entry* slot=cache;
-        for(auto& entry:cache){
-            if(entry.id==id){entry.used=++serial;return entry.image;}
-            if(entry.used<slot->used)slot=&entry;
-        }
-        IStream* stream=nullptr;
-        if(FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&stream)))return nullptr;
-        DWORD len=offsets[id+1]-offsets[id];
-        LARGE_INTEGER zero={};
-        Bitmap* decoded=nullptr;
-        if(SUCCEEDED(stream->Write(bytes+offsets[id],len,nullptr))&&SUCCEEDED(stream->Seek(zero,STREAM_SEEK_SET,nullptr))){
-            Bitmap png(stream);
-            if(png.GetLastStatus()==Ok&&png.GetWidth()&&png.GetHeight())
-                decoded=png.Clone(0,0,int(png.GetWidth()),int(png.GetHeight()),PixelFormat32bppPARGB);
-        }
-        stream->Release();
-        if(!decoded||decoded->GetLastStatus()!=Ok){delete decoded;return nullptr;}
-        delete slot->image;
-        *slot={id,decoded,++serial};
-        return decoded;
-    }
-    void close(){
-        for(auto& e:cache){delete e.image;e=Entry{};}
-        if(bytes)UnmapViewOfFile(bytes);
-        if(map)CloseHandle(map);
-        if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);
-    }
-} atlas;
+#include "gpu.h"
 HWND overlay,preview;
 NOTIFYICONDATAW tray{};
 UINT taskbar;
@@ -93,32 +26,27 @@ wchar_t exe[MAX_PATH],quoted[MAX_PATH+4];
 bool enabled=false,changed=false,paused=false;
 int coat=0,selected=1,direction=6;
 
-void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h){
-    if(coat<2||atlas.originals){
-        if(auto img=atlas.get(coat,clip,dir,index))g.DrawImage(img,x,y,w,h);
-        return;
+void restore();
+bool renderFailed=false;
+void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h,float heading=NAN,float phase=NAN){
+    if(!std::isfinite(heading))heading=(dir-2)*pi/4;
+    if(!std::isfinite(phase))phase=float(index)/atlas.clips[clip].count;
+    if(coat==11){
+        auto state=g.Save();
+        float scale=w/288.f;
+        float wave=sinf(phase*2*pi);
+        float lift=clip==2?16:clip==1?9:0;
+        g.TranslateTransform(x+w*.5f,y+h*128.f/168-abs(wave)*lift*scale);
+        g.RotateTransform(clip==15?phase*360:clip==11?phase*720:wave*lift*.6f);
+        float squash=clip==6?.27f:clip>=8&&clip<=10?.25f*sinf(phase*pi):.03f*wave;
+        g.ScaleTransform(scale*(1+squash*.7f),scale*(1-squash));
+        g.DrawImage(atlas.frog.get(),-39,-62,78,78);
+        g.Restore(state);
+    }else if(!gpu.render(g,coat,clip,heading,phase,x,y,w,h)){
+        renderFailed=true;
+        if(changed){restore();changed=false;}
+        PostQuitMessage(1);
     }
-    int id=7136+atlas.base[clip]+dir*atlas.clips[clip].count+index%atlas.clips[clip].count;
-    PetMark marks[128];
-    int n=petMarks(coat,dir,clip==6,atlas.bytes+atlas.offsets[id],atlas.offsets[id+1]-atlas.offsets[id],marks,128);
-    auto state=g.Save();
-    g.TranslateTransform(x+w*.5f,y+h*128.f/168);
-    g.ScaleTransform(w/192.f,h/168.f);
-    g.SetSmoothingMode(SmoothingModeAntiAlias);
-    for(int outline=1;outline>=0;outline--)for(int i=0;i<n;i++){
-        auto m=marks[i];
-        Color color(0xff000000u|(outline?0xffffff:m.rgb));
-        float r=m.radius+2*outline;
-        if(m.a.x==m.b.x&&m.a.y==m.b.y){
-            SolidBrush brush(color);
-            g.FillEllipse(&brush,m.a.x-r,m.a.y-r,2*r,2*r);
-        }else{
-            Pen pen(color,2*r);
-            pen.SetLineCap(LineCapRound,LineCapRound,DashCapRound);
-            g.DrawLine(&pen,m.a.x,m.a.y,m.b.x,m.b.y);
-        }
-    }
-    g.Restore(state);
 }
 double clockTime=0,rate=1;
 double now(){
@@ -334,7 +262,7 @@ struct Surface {
             Bitmap frame(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)bits);
             Graphics g(&frame);g.Clear(Color(0,0,0,0));
             pointer(g,pos,time);
-            drawPet(g,motion.clip,motion.dir,motion.index,int(lround(motion.x))-pos.x-96,int(lround(motion.y))-pos.y-128,192,168);
+            drawPet(g,motion.clip,motion.dir,motion.index,int(lround(motion.x))-pos.x-96,int(lround(motion.y))-pos.y-128,192,168,motion.yaw-pi/2,motion.phase/atlas.clips[motion.clip].duration);
         }
 
         SIZE size={W,H};
@@ -511,9 +439,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     if(GetModuleFileNameW(nullptr,exe,MAX_PATH)>=MAX_PATH)return 1;
     swprintf(quoted,MAX_PATH+4,L"\"%ls\"",exe);
     wchar_t path[MAX_PATH+24];wcscpy(path,exe);wcscpy(wcsrchr(path,L'\\')+1,L"PetCursor.dat");
-    if(!atlas.open(path)){MessageBoxW(nullptr,ui(L"请将 PetCursor.exe 和 PetCursor.dat 解压到同一目录。",L"Extract PetCursor.exe and PetCursor.dat into the same folder."),L"PetCursor",MB_OK);return 1;}
     GdiplusStartupInput input;ULONG_PTR token;
-    if(GdiplusStartup(&token,&input,nullptr)!=Ok||!surface.init())return 1;
+    if(GdiplusStartup(&token,&input,nullptr)!=Ok||!gpu.init())return 1;
+    if(!atlas.open(path)){MessageBoxW(nullptr,ui(L"请将 PetCursor.exe 和 PetCursor.dat 解压到同一目录。",L"Extract PetCursor.exe and PetCursor.dat into the same folder."),L"PetCursor",MB_OK);return 1;}
+    if(!surface.init())return 1;
     WNDCLASSW cls={};cls.lpfnWndProc=proc;cls.hInstance=instance;cls.lpszClassName=L"PetCursor";
     cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
     HICON catIcon=(HICON)LoadImageW(instance,MAKEINTRESOURCEW(101),IMAGE_ICON,32,32,0);

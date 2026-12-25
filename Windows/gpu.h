@@ -1,0 +1,174 @@
+#pragma once
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+#include <vector>
+#include <memory>
+using Microsoft::WRL::ComPtr;
+
+struct Vec { float x,y,z,w; };
+struct Bone { Vec a,b,shadow,up,info; };
+struct Uniform { Vec view,head,forward,left,up,colors[8],p1,p2,p3; };
+static_assert(sizeof(Uniform)==256&&sizeof(Bone)==80);
+
+struct PoseKey {
+    Uniform u;
+    std::vector<Bone> bones;
+};
+
+struct Atlas {
+    Clip clips[16];
+    std::vector<PoseKey> tracks[11][16];
+    std::unique_ptr<Bitmap> frog;
+    ComPtr<IStream> stream;
+    bool open(const wchar_t* path){
+        std::unique_ptr<FILE,decltype(&fclose)> file(_wfopen(path,L"rb"),fclose);
+        if(!file)return false;
+        auto read=[&](void* dst,size_t size){return fread(dst,1,size,file.get())==size;};
+        char magic[4];
+        if(!read(magic,4)||memcmp(magic,"RIG1",4)||!read(clips,sizeof clips))return false;
+        for(auto& pet:tracks)for(int j=0;j<16;j++){
+            auto c=clips[j];
+            if(!c.count||c.count>64||!(c.duration>0&&c.duration<10))return false;
+            pet[j].resize(c.count+1);
+            for(auto& key:pet[j]){
+                if(!read(&key.u,sizeof key.u))return false;
+                float n=key.u.view.z;
+                if(!(n>=1&&n<=100)||n!=floorf(n))return false;
+                key.bones.resize(int(n));
+                if(!read(key.bones.data(),key.bones.size()*sizeof(Bone)))return false;
+            }
+        }
+        unsigned size;
+        if(!read(&size,4)||!size||size>1048576)return false;
+        std::vector<BYTE> bytes(size);
+        if(!read(bytes.data(),size)||FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&stream)))return false;
+        LARGE_INTEGER zero={};
+        if(FAILED(stream->Write(bytes.data(),size,nullptr))||FAILED(stream->Seek(zero,STREAM_SEEK_SET,nullptr)))return false;
+        frog.reset(Bitmap::FromStream(stream.Get()));
+        return frog&&frog->GetLastStatus()==Ok;
+    }
+    void close(){frog.reset();stream.Reset();}
+} atlas;
+
+struct Projection {
+    float c,s;
+    explicit Projection(float angle):c(cosf(angle)),s(sinf(angle)){}
+    Vec turn(Vec p,bool position,float* shadow=nullptr)const{
+        constexpr float a=.42f,b=.9075f;
+        float x=p.x-(position?120:0),y=p.y-(position?58:0);
+        float ground=(a*y-b*p.z)/(a*a+b*b),height=(b*y+a*p.z)/(a*a+b*b);
+        float u=c*x-s*ground,v=s*x+c*ground;
+        if(shadow){shadow[0]=u+height*.24f+120;shadow[1]=(v-height*.02f)*a+57;}
+        return {u+(position?120:0),a*v+b*height+(position?58:0),-b*v+a*height,p.w};
+    }
+};
+
+struct GPU {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> ctx;
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11Buffer> constants,primitives;
+    bool software=false;
+    struct Target {
+        ComPtr<ID3D11Texture2D> color,readback;
+        ComPtr<ID3D11RenderTargetView> view;
+        int w=0,h=0;
+    } targets[3];
+    bool init(){
+        auto start=[&](D3D_DRIVER_TYPE type){
+            return SUCCEEDED(D3D11CreateDevice(nullptr,type,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&ctx));
+        };
+        software=!start(D3D_DRIVER_TYPE_HARDWARE);
+        if(software&&!start(D3D_DRIVER_TYPE_WARP))return false;
+        static const char shader[]=
+#include "shader.inc"
+        ;
+        auto compile=[&](const char* entry,const char* profile,ID3DBlob** result){
+            ComPtr<ID3DBlob> errors;
+            HRESULT hr=D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,entry,profile,
+                                  D3DCOMPILE_OPTIMIZATION_LEVEL3,0,result,&errors);
+            if(FAILED(hr)&&errors)fprintf(stderr,"%s\n",(char*)errors->GetBufferPointer());
+            return SUCCEEDED(hr);
+        };
+        ComPtr<ID3DBlob> v,p;
+        if(!compile("vs","vs_4_0",&v)||!compile("fs","ps_4_0",&p))return false;
+        if(FAILED(device->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vs))||
+           FAILED(device->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&ps)))return false;
+        D3D11_BUFFER_DESC desc={};
+        desc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        desc.ByteWidth=sizeof(Uniform);
+        if(FAILED(device->CreateBuffer(&desc,nullptr,&constants)))return false;
+        desc.ByteWidth=sizeof(Bone)*100;
+        if(FAILED(device->CreateBuffer(&desc,nullptr,&primitives)))return false;
+        ID3D11Buffer* buffers[]={constants.Get(),primitives.Get()};
+        ctx->PSSetConstantBuffers(0,2,buffers);
+        ctx->VSSetShader(vs.Get(),nullptr,0);
+        ctx->PSSetShader(ps.Get(),nullptr,0);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        return true;
+    }
+    bool prepare(Target& t,int w,int h){
+        if(t.w==w&&t.h==h)return true;
+        t=Target{};
+        D3D11_TEXTURE2D_DESC d={};
+        d.Width=w;d.Height=h;d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
+        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        d.BindFlags=D3D11_BIND_RENDER_TARGET;
+        if(FAILED(device->CreateTexture2D(&d,nullptr,&t.color))||
+           FAILED(device->CreateRenderTargetView(t.color.Get(),nullptr,&t.view)))return false;
+        d.BindFlags=0;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        if(FAILED(device->CreateTexture2D(&d,nullptr,&t.readback)))return false;
+        t.w=w;t.h=h;
+        return true;
+    }
+    bool render(Graphics& g,int pet,int clip,float angle,float phase,int x,int y,int w,int h){
+        auto& track=atlas.tracks[pet][clip];
+        float sample=std::clamp(phase,0.f,1.f)*atlas.clips[clip].count;
+        size_t index=std::min(size_t(sample),track.size()-2);
+        auto& a=track[index];auto& b=track[index+1];
+        float f=a.bones.size()==b.bones.size()?sample-index:0;
+        auto mix=[f](Vec l,Vec r){return Vec{l.x+(r.x-l.x)*f,l.y+(r.y-l.y)*f,l.z+(r.z-l.z)*f,l.w+(r.w-l.w)*f};};
+        Projection project(angle);
+        auto u=a.u;
+        u.head=project.turn(mix(a.u.head,b.u.head),true);
+        u.forward=project.turn(mix(a.u.forward,b.u.forward),false);
+        u.left=project.turn(mix(a.u.left,b.u.left),false);
+        u.up=project.turn(mix(a.u.up,b.u.up),false);
+        u.p1.w=mix(a.u.p1,b.u.p1).w;u.p2=mix(a.u.p2,b.u.p2);
+        u.view.w=mix(a.u.view,b.u.view).w;
+        Bone bones[100]={};
+        for(size_t i=0;i<a.bones.size();i++){
+            auto& l=a.bones[i];auto& r=f?b.bones[i]:l;auto& o=bones[i];
+            float sh[4];
+            o.a=project.turn(mix(l.a,r.a),true,sh);
+            o.b=project.turn(mix(l.b,r.b),true,sh+2);
+            o.shadow={sh[0],sh[1],sh[2],sh[3]};
+            o.up=project.turn(mix(l.up,r.up),false);o.info=l.info;
+        }
+        int kind=w==192?0:w>192?1:2;
+        int width=kind==0?168:kind==1?(software?216:420):96;
+        int height=width*11/12;
+        auto& t=targets[kind];
+        if(!prepare(t,width,height))return false;
+        u.view.x=width/240.f;u.view.y=float(height);
+        ctx->UpdateSubresource(constants.Get(),0,nullptr,&u,0,0);
+        ctx->UpdateSubresource(primitives.Get(),0,nullptr,bones,0,0);
+        auto view=t.view.Get();ctx->OMSetRenderTargets(1,&view,nullptr);
+        D3D11_VIEWPORT vp={0,0,float(width),float(height),0,1};
+        ctx->RSSetViewports(1,&vp);
+        ctx->Draw(3,0);
+        ctx->CopyResource(t.readback.Get(),t.color.Get());
+        D3D11_MAPPED_SUBRESOURCE map;
+        if(FAILED(ctx->Map(t.readback.Get(),0,D3D11_MAP_READ,0,&map)))return false;
+        float scale=w/288.f;
+        {
+            Bitmap image(width,height,map.RowPitch,PixelFormat32bppPARGB,(BYTE*)map.pData);
+            g.DrawImage(&image,x+w*.5f-120*scale,y+h*128.f/168-162*scale,240*scale,220*scale);
+        }
+        ctx->Unmap(t.readback.Get(),0);
+        return true;
+    }
+} gpu;
