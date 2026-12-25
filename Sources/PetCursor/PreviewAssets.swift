@@ -2,6 +2,14 @@ import AppKit
 import PetMotion
 import PetArt
 
+extension Bundle {
+    static let petResources: Bundle = {
+        if let url = Bundle.main.url(forResource: "PetCursor_PetCursor", withExtension: "bundle"),
+           let resources = Bundle(url: url) { return resources }
+        return Bundle.module
+    }()
+}
+
 private let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
 
 func localized(_ zh: String, _ en: String) -> String { chinese ? zh : en }
@@ -27,7 +35,7 @@ struct PreviewClip: Decodable {
     let loop: Bool
 
     static let all: [PreviewClip] = {
-        let url = Bundle.module.url(forResource: "clips", withExtension: "json", subdirectory: "Sprites/Preview")!
+        let url = Bundle.petResources.url(forResource: "clips", withExtension: "json", subdirectory: "Sprites/Preview")!
         return try! JSONDecoder().decode([PreviewClip].self, from: Data(contentsOf: url))
     }()
     static let titles = [localized("待机", "Idle"),localized("行走", "Walk"),localized("奔跑", "Run"),localized("坐下", "Sit"),localized("加载", "Loading"),localized("趴下", "Lie"),localized("睡觉", "Sleep"),localized("醒来", "Wake"),localized("左爪", "Left"),localized("右爪", "Right"),localized("双爪", "Both"),localized("转圈摔倒", "Spin"),localized("呼噜转身", "Purr"),localized("伸展", "Stretch"),localized("喵叫", "Meow"),localized("翻滚", "Roll")]
@@ -63,7 +71,7 @@ struct PreviewSprite: Equatable {
     private var key: String { "\(coat == .orange ? "orange" : "black")-\(clip)-\(direction)" }
     private var pack: Pack {
         if let cached = Self.packs.object(forKey: key as NSString) { return cached }
-        let url = Bundle.module.url(forResource: key, withExtension: "plist", subdirectory: "Sprites/Preview")!
+        let url = Bundle.petResources.url(forResource: key, withExtension: "plist", subdirectory: "Sprites/Preview")!
         let data = try! Data(contentsOf: url, options: .mappedIfSafe)
         let result = try! PropertyListDecoder().decode(Pack.self, from: data)
         Self.packs.setObject(result, forKey: key as NSString, cost: data.count)

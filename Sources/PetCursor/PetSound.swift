@@ -17,7 +17,7 @@ final class PetSound {
     func play(_ name: String) {
         let time = ProcessInfo.processInfo.systemUptime
         guard enabled, name != "pat" || time - last > 0.15,
-              let url = Bundle.module.url(forResource: name, withExtension: "mp3", subdirectory: "Sprites/Preview") else { return }
+              let url = Bundle.petResources.url(forResource: name, withExtension: "mp3", subdirectory: "Sprites/Preview") else { return }
         last = time
         stop()
         sound = NSSound(contentsOf: url, byReference: true)

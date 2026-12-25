@@ -178,7 +178,7 @@ final class PreviewView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         PreviewStyle.background.setFill()
         dirtyRect.fill()
-        if let url = Bundle.module.url(forResource: "Cat", withExtension: "png", subdirectory: "Sprites") {
+        if let url = Bundle.petResources.url(forResource: "Cat", withExtension: "png", subdirectory: "Sprites") {
             NSImage(contentsOf: url)?.draw(in: CGRect(x: 20, y: 15, width: 41, height: 41))
         }
         PreviewStyle.label("PetCursor", x: 118, y: 35, size: 21, bold: true, color: .black)

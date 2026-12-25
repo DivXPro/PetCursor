@@ -44,7 +44,7 @@ enum SpriteRenderer {
 
     private static func sheet(named name: String) -> CGImage {
         if let image = cache.object(forKey: name as NSString) { return image }
-        guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Sprites"),
+        guard let url = Bundle.petResources.url(forResource: name, withExtension: "png", subdirectory: "Sprites"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         else { preconditionFailure("Missing sprite sheet: \(name)") }

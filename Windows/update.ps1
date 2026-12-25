@@ -11,7 +11,11 @@ function Notify([string]$text) {
 }
 try {
     $api = 'https://api.github.com/repos/DivXPro/PetCursor/releases/latest'
-    $release = Invoke-RestMethod -Uri $api -UserAgent 'PetCursor' -TimeoutSec 30
+    try {
+        $release = Invoke-RestMethod -Uri $api -UserAgent 'PetCursor' -TimeoutSec 30
+    } catch {
+        $release = Invoke-RestMethod -Uri 'https://github.com/DivXPro/PetCursor/releases/latest/download/update.json' -UserAgent 'PetCursor' -TimeoutSec 30
+    }
     $tag = $release.tag_name
     if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {throw (Localize '无法识别版本' "Unknown version")}
     if ([version]$tag.Substring(1) -le [version]$env:PET_VERSION) {

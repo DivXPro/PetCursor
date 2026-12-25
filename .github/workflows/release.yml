@@ -13,7 +13,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift test && swift build -c release
       - run: bash scripts/package-mac.sh
-      - run: .build/PetCursor.app/Contents/MacOS/PetCursor --smoke-check
+      - run: |
+          mv .build/release/PetCursor_PetCursor.bundle "$RUNNER_TEMP/compile-resources.bundle"
+          .build/PetCursor.app/Contents/MacOS/PetCursor --smoke-check
       - uses: actions/upload-artifact@v4
         with:
           name: mac
@@ -53,4 +55,6 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
           cd dist
           sha256sum *.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "PetCursor $GITHUB_REF_NAME" *.zip SHA256SUMS
+          jq -Rn --arg tag "$GITHUB_REF_NAME" '{tag_name:$tag, assets:[inputs | capture("^(?<hash>[0-9a-f]{64})  (?<name>.+)$") | {name, digest:("sha256:" + .hash)}]}' < SHA256SUMS > update.json
+          jq -e '.assets | length == 2' update.json
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "PetCursor $GITHUB_REF_NAME" *.zip SHA256SUMS update.json

@@ -45,8 +45,15 @@ final class Updates: NSObject {
                 let api = URL(string: "https://api.github.com/repos/DivXPro/PetCursor/releases/latest")!
                 var request = URLRequest(url: api, cachePolicy: .reloadIgnoringLocalCacheData)
                 request.setValue("PetCursor/" + version, forHTTPHeaderField: "User-Agent")
-                let (data, _) = try await URLSession.shared.data(for: request)
-                let release = try JSONDecoder().decode(Release.self, from: data)
+                let release: Release
+                do {
+                    let (data, _) = try await URLSession.shared.data(for: request)
+                    release = try JSONDecoder().decode(Release.self, from: data)
+                } catch {
+                    let fallback = URL(string: "https://github.com/DivXPro/PetCursor/releases/latest/download/update.json")!
+                    let (data, _) = try await URLSession.shared.data(for: URLRequest(url: fallback, cachePolicy: .reloadIgnoringLocalCacheData))
+                    release = try JSONDecoder().decode(Release.self, from: data)
+                }
                 let tag = release.tag_name
                 guard tag.wholeMatch(of: try Regex("v[0-9]+[.][0-9]+[.][0-9]+")) != nil else { throw URLError(.badServerResponse) }
                 let next = String(tag.dropFirst())

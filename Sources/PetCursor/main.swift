@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func configureStatusItem() {
         let button = statusItem.button
-        if let url = Bundle.module.url(forResource: "Cat", withExtension: "png", subdirectory: "Sprites"),
+        if let url = Bundle.petResources.url(forResource: "Cat", withExtension: "png", subdirectory: "Sprites"),
            let icon = NSImage(contentsOf: url) {
             icon.size = NSSize(width: 21, height: 21)
             button?.image = icon
