@@ -38,7 +38,7 @@ jobs:
       - shell: pwsh
         run: |
           ./render-check.exe
-          if ($LASTEXITCODE -ne 0) { throw 'Render check failed' }
+          if ($LASTEXITCODE -ne 0) { throw "Render check failed: $LASTEXITCODE" }
           $app = Start-Process ./PetCursor.exe -PassThru
           Add-Type 'using System; using System.Runtime.InteropServices; public class DesktopTest {
             [DllImport("user32.dll")] public static extern IntPtr FindWindow(string cls, string title);
