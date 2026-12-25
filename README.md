@@ -78,7 +78,7 @@ The [release workflow](.github/workflows/release.yml) builds both packages when 
 
 ## Credits
 
-The pet selection was inspired by [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor). The new pets use the existing animation rigs.
+Animation frames for the ten additional pets were exported using the character designs and renderer from [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor/tree/6c4a85cf945ceb73bed632f1c0c596e6c654696a). The upstream repository does not specify a redistribution license.
 
 Cat animations and sound effects come from [Cat cursor](https://cat-cursor-xi.vercel.app/) by [@bitan_builds](https://x.com/bitan_builds). Rights to those assets remain with their creator.
 

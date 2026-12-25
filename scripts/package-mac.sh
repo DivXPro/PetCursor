@@ -21,10 +21,13 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 plutil -insert CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+frames="$app/Contents/Resources/PetCursor_PetCursor.bundle"
+if [ -d "$frames/Contents/Resources" ]; then frames="$frames/Contents/Resources"; fi
+frames="$frames/Sprites/OriginalPets"
 if [ -n "${PET_FRAMES:-}" ]; then
-    mkdir -p "$app/Contents/Resources/OriginalPets"
-    cp "$PET_FRAMES"/*.plist "$app/Contents/Resources/OriginalPets/"
+    cp "$PET_FRAMES"/*.plist "$frames/"
 fi
+test "$(find "$frames" -name '*.plist' | wc -l)" -eq 1280
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 

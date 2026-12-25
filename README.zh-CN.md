@@ -78,7 +78,7 @@ bash Windows/build.sh
 
 ## 素材来源
 
-宠物选项参考了 [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor)。新增宠物使用原有动作骨骼绘制。
+新增的 10 种宠物使用 [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor/tree/6c4a85cf945ceb73bed632f1c0c596e6c654696a) 的角色设计和渲染器导出动作帧。原仓库未声明再分发许可。
 
 猫咪动画与音效来自 [@bitan_builds](https://x.com/bitan_builds) 的 [Cat cursor](https://cat-cursor-xi.vercel.app/)，相关素材权利归原作者所有。
 

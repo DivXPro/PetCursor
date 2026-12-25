@@ -15,7 +15,7 @@ for coat in ['black','orange']:
             assert len(images)==clip['count'] and all(i.startswith(b'\x89PNG') for i in images)
             frames.extend(images)
 assert len(bones)==3568
-originals=os.environ.get('PET_FRAMES')
+originals=os.environ.get('PET_FRAMES') or assets.parent/'OriginalPets'
 if originals:
     for coat in 'tuxedo calico siamese smoke fox bunny bear puppy santa frog'.split():
         for clip in clips:

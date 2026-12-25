@@ -78,7 +78,7 @@ struct PreviewSprite: Equatable {
         return result
     }
 
-    private static let originalDirectory = Bundle.main.resourceURL?.appendingPathComponent("OriginalPets")
+    private static let originalDirectory = Bundle.petResources.resourceURL?.appendingPathComponent("Sprites/OriginalPets")
     private static let originals = NSCache<NSString, NSArray>()
     private var original: Data? {
         guard coat.id >= 2, let directory = Self.originalDirectory else { return nil }
