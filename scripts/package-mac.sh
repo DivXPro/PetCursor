@@ -2,6 +2,7 @@ set -eu
 version=$(cat VERSION)
 app=.build/PetCursor.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp Artwork/Cat.icns "$app/Contents/Resources/Cat.icns"
 cp .build/release/PetCursor "$app/Contents/MacOS/PetCursor"
 ditto .build/release/PetCursor_PetCursor.bundle "$app/Contents/Resources/PetCursor_PetCursor.bundle"
 cat > "$app/Contents/Info.plist" <<'PLIST'
@@ -9,6 +10,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>PetCursor</string>
 <key>CFBundleIdentifier</key><string>local.petcursor.preview</string>
+<key>CFBundleIconFile</key><string>Cat.icns</string>
 <key>CFBundleName</key><string>PetCursor</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>

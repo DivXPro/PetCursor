@@ -404,12 +404,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     if(GdiplusStartup(&token,&input,nullptr)!=Ok||!surface.init())return 1;
     WNDCLASSW cls={};cls.lpfnWndProc=proc;cls.hInstance=instance;cls.lpszClassName=L"PetCursor";
     cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
-    HICON catIcon=nullptr;
-    if(auto cat=atlas.get(0,3,0,0)){
-        Bitmap icon(64,64,PixelFormat32bppPARGB);
-        {Graphics g(&icon);g.Clear(Color(0,0,0,0));g.DrawImage(cat,Rect(0,0,64,64),128,80,128,128,UnitPixel);}
-        if(icon.GetHICON(&catIcon)==Ok)cls.hIcon=catIcon;
-    }
+    HICON catIcon=(HICON)LoadImageW(instance,MAKEINTRESOURCEW(101),IMAGE_ICON,32,32,0);
+    if(catIcon)cls.hIcon=catIcon;
     if(!RegisterClassW(&cls))return 1;
     overlay=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_TRANSPARENT,
         cls.lpszClassName,L"",WS_POPUP,0,0,W,H,nullptr,nullptr,instance,nullptr);

@@ -53,8 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func configureStatusItem() {
         let button = statusItem.button
-        button?.image = NSImage(systemSymbolName: "cat.fill", accessibilityDescription: "PetCursor")
-            ?? NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "PetCursor")
+        if let url = Bundle.module.url(forResource: "Cat", withExtension: "png", subdirectory: "Sprites"),
+           let icon = NSImage(contentsOf: url) {
+            icon.size = NSSize(width: 21, height: 21)
+            button?.image = icon
+        }
         button?.setAccessibilityLabel("PetCursor")
         let menu = NSMenu(title: "PetCursor")
         menu.autoenablesItems = false

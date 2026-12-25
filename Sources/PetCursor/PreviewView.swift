@@ -188,19 +188,8 @@ final class PreviewView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         PreviewStyle.background.setFill()
         dirtyRect.fill()
-        let face = NSBezierPath()
-        face.move(to: CGPoint(x: 26, y: 27))
-        for (x,y) in [(26,17),(36,26),(44,26),(52,17),(53,35),(50,42),(55,48),(46,46),(34,46),(27,40)] {
-            face.line(to: CGPoint(x: x, y: y))
-        }
-        face.close()
-        NSColor.black.setFill()
-        face.fill()
-        for x in [35,44] {
-            let eye = NSBezierPath(ovalIn: CGRect(x: x-2, y: 33, width: 5, height: 5))
-            PreviewStyle.gold.setStroke()
-            eye.lineWidth = 1.4
-            eye.stroke()
+        if let url = Bundle.module.url(forResource: "Cat", withExtension: "png", subdirectory: "Sprites") {
+            NSImage(contentsOf: url)?.draw(in: CGRect(x: 20, y: 15, width: 41, height: 41))
         }
         PreviewStyle.label("PetCursor", x: 118, y: 35, size: 21, bold: true, color: .black)
     }
