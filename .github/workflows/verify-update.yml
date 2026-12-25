@@ -5,15 +5,36 @@ on:
       previous:
         description: Installed version tag
         required: true
-        default: v1.0.0
+        default: v1.1.0
 permissions:
   contents: read
 jobs:
+  windows-client:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build current updater with previous version number
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          [[ "$PREVIOUS" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "${PREVIOUS#v}" > VERSION
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install --target .build/win ziglang==0.13.0
+          bash Windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-client
+          path: .build/Windows/PetCursor-Windows-x64.zip
+          retention-days: 1
   upgrade:
+    needs: windows-client
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
+        client: [released, current]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -36,11 +57,28 @@ jobs:
             gh release download "$tag" -p "$name" -p SHA256SUMS -D "$dir"
             (cd "$dir"; grep -F "  $name" SHA256SUMS | if [[ "$RUNNER_OS" == macOS ]]; then shasum -a 256 -c -; else sha256sum -c -; fi)
           done
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Windows' && matrix.client == 'current'
+        with:
+          name: test-client
+          path: installed
       - name: Verify macOS replacement and relaunch
         if: runner.os == 'macOS'
         run: |
           for dir in installed expected; do ditto -x -k "$dir/PetCursor-macOS.zip" "$dir"; done
           exe=PetCursor.app/Contents/MacOS/PetCursor
+          if [[ "${{ matrix.client }}" == current ]]; then
+            version=$(plutil -extract CFBundleShortVersionString raw installed/PetCursor.app/Contents/Info.plist)
+            ditto expected/PetCursor.app installed/test.app
+            mv installed/PetCursor.app installed/previous.app
+            mv installed/test.app installed/PetCursor.app
+            plutil -replace CFBundleShortVersionString -string "$version" installed/PetCursor.app/Contents/Info.plist
+            codesign -f -s - installed/PetCursor.app
+          elif [[ "$(plutil -extract CFBundleShortVersionString raw installed/PetCursor.app/Contents/Info.plist)" =~ ^1\.[01]\.0$ ]]; then
+            echo "Providing missing resource path for legacy SwiftPM builds"
+            ln -s Contents/Resources/PetCursor_PetCursor.bundle installed/PetCursor.app/PetCursor_PetCursor.bundle
+          fi
+          curl -sS https://api.github.com/repos/DivXPro/PetCursor/releases/latest | jq '.tag_name,.message' || true
           defaults write local.petcursor.preview AutoUpdate -bool true
           "$PWD/installed/$exe" &
           old=$!
@@ -66,8 +104,15 @@ jobs:
           New-Item HKCU:\Software\PetCursor -Force | Out-Null
           New-ItemProperty HKCU:\Software\PetCursor AutoUpdate -PropertyType DWord -Value 1 -Force
           $exe = (Resolve-Path installed/PetCursor/PetCursor.exe).Path
+          try {
+            (Invoke-RestMethod https://api.github.com/repos/DivXPro/PetCursor/releases/latest).tag_name
+          } catch { Write-Warning $_ }
           $old = Start-Process $exe -PassThru
-          if (!$old.WaitForExit(180000)) { throw 'Old process still running' }
+          if (!$old.WaitForExit(120000)) {
+            Get-ChildItem installed/PetCursor -Recurse | Select-Object Name,Length
+            Get-Process PetCursor | Select-Object Id,Path,StartTime
+            throw 'Old process still running'
+          }
           Start-Sleep 10
           foreach ($file in 'PetCursor.exe','PetCursor.dat') {
             if ((Get-FileHash "installed/PetCursor/$file").Hash -ne (Get-FileHash "expected/PetCursor/$file").Hash) { throw "Mismatch $file" }
