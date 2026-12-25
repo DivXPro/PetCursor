@@ -33,14 +33,40 @@ void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h,floa
     if(!std::isfinite(phase))phase=float(index)/atlas.clips[clip].count;
     if(coat==11){
         auto state=g.Save();
-        float scale=w/288.f;
-        float wave=sinf(phase*2*pi);
-        float lift=clip==2?16:clip==1?9:0;
-        g.TranslateTransform(x+w*.5f,y+h*128.f/168-abs(wave)*lift*scale);
-        g.RotateTransform(clip==15?phase*360:clip==11?phase*720:wave*lift*.6f);
-        float squash=clip==6?.27f:clip>=8&&clip<=10?.25f*sinf(phase*pi):.03f*wave;
-        g.ScaleTransform(scale*(1+squash*.7f),scale*(1-squash));
-        g.DrawImage(atlas.frog.get(),-39,-62,78,78);
+        constexpr float duration[]={4,.625f,1/2.6f,4,3.2f,2.1f,3.6f,.9f,.42f,.42f,.5f,2.6f,2,1.3f,1.1f,.64f};
+        float scale=w/288.f,t=phase*duration[clip]+(clip==6?1:0);
+        float wave=sinf(phase*2*pi),left=cosf(heading)<=0?1:-1;
+        float dx=0,lift=0,angle=0,sx=1,sy=1;
+        switch(clip){
+        case 1: lift=fabsf(wave)*9;angle=wave*.12f;sy+=sinf(phase*4*pi)*.05f;sx=2-sy;break;
+        case 2: lift=fabsf(wave)*16;angle=left*.2f+wave*.08f;sy+=fabsf(wave)*.1f;sx=2-sy;break;
+        case 4: angle=sinf(t*3)*.15f;break;
+        case 5: case 6:{
+            float k=fminf(1,t*2);
+            sy+=sinf(t*1.6f)*.03f-.28f*k;sx+=.14f*k;break;
+        }
+        case 7: case 13: sx+=sinf(fminf(1,t)*pi)*.22f;sy=2-sx;break;
+        case 8: case 9: case 10:{
+            float k=t<.07f?t/.07f:fmaxf(0,1-(t-.07f)/.3f);
+            sy-=.25f*k;sx+=.2f*k;angle=left*.18f*k;break;
+        }
+        case 11:
+            angle=t<.8f?t/.8f*4*pi:pi*.5f*left*fminf(1,fmaxf(0,(2.6f-t)*3));
+            lift=t<.8f?8:0;break;
+        case 12: angle=sinf(t*12)*.12f;dx=sinf(t*40)*.8f;break;
+        case 14: sy+=sinf(fminf(1,t)*pi)*.14f;sx=2-sy;break;
+        case 15: angle=t*5*left;break;
+        default: sy+=sinf(t*2.4f)*.025f;sx=2-sy;
+        }
+        bool spin=clip==11||clip==15;
+        g.TranslateTransform(x+w*.5f,y+h*128.f/168);
+        g.ScaleTransform(scale,scale);
+        SolidBrush shadow(Color(33,0,0,0));
+        g.FillEllipse(&shadow,2.f-28*sx,-8.f,60*sx,16.f);
+        g.TranslateTransform(dx,-lift-(spin?78*.42f:0));
+        g.RotateTransform(-angle*180/pi);
+        g.ScaleTransform(sx,sy);
+        g.DrawImage(atlas.frog.get(),-39.f,spin?-39.f:-62.4f,78.f,78.f);
         g.Restore(state);
     }else if(!gpu.render(g,coat,clip,heading,phase,x,y,w,h)){
         renderFailed=true;
@@ -355,7 +381,7 @@ void paint(HWND h){
         g.FillEllipse(&white,75,354,342,118);
         auto c=atlas.clips[selected];
         int index=int(clockTime*c.count/c.duration)%c.count;
-        drawPet(g,selected,direction,index,6,93,480,420);
+        drawPet(g,selected,direction,index,6,93,480,420,NAN,paused?NAN:float(clockTime/c.duration));
         for(int i=0;i<16;i++)button(480+i%4*114,105+i/4*53,106,labels[i],selected==i);
         button(480,340,94,ui(L"上一帧",L"Previous"),false);button(587,340,94,paused?ui(L"播放",L"Play"):ui(L"暂停",L"Pause"),paused);
         button(694,340,94,ui(L"下一帧",L"Next"),false);
