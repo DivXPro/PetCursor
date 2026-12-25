@@ -3,6 +3,8 @@ import PetMotion
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var window: NSWindow?
+    private let statusMenu = NSMenu(title: "PetCursor")
+    private var pendingMenu: Timer?
     private let pets = NSMenu()
     private let updates = Updates()
     private let soundItem = NSMenuItem(title: localized("宠物音效", "Pet Sounds"), action: #selector(toggleSound), keyEquivalent: "")
@@ -60,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button?.image = icon
         }
         button?.setAccessibilityLabel("PetCursor")
-        let menu = NSMenu(title: "PetCursor")
+        let menu = statusMenu
         menu.autoenablesItems = false
         menu.delegate = self
         effectItem.target = self
@@ -81,7 +83,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updates.attach(menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: localized("退出 PetCursor", "Quit PetCursor"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
-        statusItem.menu = menu
+        button?.target = self
+        button?.action = #selector(statusClick)
+        button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    }
+
+    @objc private func statusClick() {
+        pendingMenu?.invalidate()
+        guard let event = NSApp.currentEvent else { return }
+        if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            openStatusMenu()
+        } else if event.clickCount >= 2 {
+            showPreview()
+        } else {
+            pendingMenu = Timer.scheduledTimer(withTimeInterval: NSEvent.doubleClickInterval, repeats: false) {
+                [weak self] _ in self?.openStatusMenu()
+            }
+        }
+    }
+
+    private func openStatusMenu() {
+        guard let button = statusItem.button else { return }
+        button.highlight(true)
+        defer { button.highlight(false) }
+        statusMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
     }
 
     @objc private func choosePet(_ sender: NSMenuItem) {
@@ -173,7 +198,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        false
+        showPreview()
+        return true
     }
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()

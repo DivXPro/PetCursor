@@ -1,4 +1,4 @@
-import json, plistlib, struct, zipfile, pathlib
+import os, json, plistlib, struct, zipfile, pathlib
 root=pathlib.Path(__file__).resolve().parents[1]
 out=root/'.build/Windows/PetCursor'
 assets=root/'Sources/PetCursor/Sprites/Preview'
@@ -15,9 +15,18 @@ for coat in ['black','orange']:
             assert len(images)==clip['count'] and all(i.startswith(b'\x89PNG') for i in images)
             frames.extend(images)
 assert len(bones)==3568
-frames.extend(bones)
+originals=os.environ.get('PET_FRAMES')
+if originals:
+    for coat in 'tuxedo calico siamese smoke fox bunny bear puppy santa frog'.split():
+        for clip in clips:
+            for d in range(8):
+                images=plistlib.loads((pathlib.Path(originals)/f"{coat}-{clip['name']}-{d}.plist").read_bytes())
+                assert len(images)==clip['count'] and all(i.startswith(b'\x89PNG') for i in images)
+                frames.extend(images)
+else:
+    frames.extend(bones)
 with (out/'PetCursor.dat').open('wb') as f:
-    f.write(b'PET2')
+    f.write(b'PET3' if originals else b'PET2')
     for c in clips: f.write(struct.pack('<If',c['count'],c['duration']))
     offset=132+4*(len(frames)+1)
     for image in frames:
@@ -29,4 +38,4 @@ exe=(out/'PetCursor.exe').read_bytes()
 assert exe[:2]==b'MZ' and exe[struct.unpack_from('<I',exe,60)[0]:][:6]==b'PE\0\0d\x86'
 with zipfile.ZipFile(out.parent/'PetCursor-Windows-x64.zip','w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     for name in ('PetCursor.exe','PetCursor.dat'):z.write(out/name,'PetCursor/'+name)
-print(len(frames)-len(bones),'frames,',len(bones),'rigs')
+print(len(frames),'entries')

@@ -22,7 +22,8 @@ struct Atlas {
     HANDLE file=INVALID_HANDLE_VALUE,map=nullptr;
     const BYTE* bytes=nullptr;
     Clip clips[16];
-    unsigned offsets[10705],base[16];
+    unsigned offsets[42817],base[16];
+    bool originals=false;
     struct Entry {int id=-1; Bitmap* image=nullptr; IStream* stream=nullptr;
         void clear(){delete image;image=nullptr;if(stream)stream->Release();stream=nullptr;id=-1;}
     } cache[128];
@@ -30,21 +31,25 @@ struct Atlas {
         file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         if(file==INVALID_HANDLE_VALUE)return false;
         DWORD size=GetFileSize(file,nullptr);
-        if(size<132+sizeof offsets)return false;
+        if(size<132+10705*sizeof(unsigned))return false;
         map=CreateFileMappingW(file,nullptr,PAGE_READONLY,0,0,nullptr);
         if(!map)return false;
         bytes=(const BYTE*)MapViewOfFile(map,FILE_MAP_READ,0,0,0);
-        if(!bytes||memcmp(bytes,"PET2",4))return false;
+        if(!bytes)return false;
+        originals=memcmp(bytes,"PET3",4)==0;
+        if(!originals&&memcmp(bytes,"PET2",4))return false;
+        unsigned entries=originals?42816:10704;
+        if(size<132+(entries+1)*sizeof(unsigned))return false;
         memcpy(clips,bytes+4,sizeof clips);
-        memcpy(offsets,bytes+132,sizeof offsets);
+        memcpy(offsets,bytes+132,(entries+1)*sizeof(unsigned));
         unsigned n=0;
         for(int i=0;i<16;i++){
             auto c=clips[i];
             if(!c.count||c.count>64||!(c.duration>0&&c.duration<10))return false;
             base[i]=n;n+=8*c.count;
         }
-        if(n!=3568||offsets[10704]!=size)return false;
-        for(int i=0;i<10704;i++)if(offsets[i]>=offsets[i+1])return false;
+        if(n!=3568||offsets[entries]!=size)return false;
+        for(int i=0;i<entries;i++)if(offsets[i]>=offsets[i+1])return false;
         return true;
     }
     Bitmap* get(int coat,int clip,int dir,int frame){
@@ -76,7 +81,7 @@ bool enabled=false,changed=false,paused=false;
 int coat=0,selected=1,direction=6;
 
 void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h){
-    if(coat<2){
+    if(coat<2||atlas.originals){
         if(auto img=atlas.get(coat,clip,dir,index))g.DrawImage(img,x,y,w,h);
         return;
     }
@@ -425,10 +430,24 @@ void choose(int x,int y){
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
     if(taskbar&&msg==taskbar&&h==overlay){Shell_NotifyIconW(NIM_ADD,&tray);return 0;}
     switch(msg){
-    case WM_APP+1:
-        if(l==WM_RBUTTONUP||l==WM_LBUTTONUP)menu();
+    case WM_APP+1:{
+        static bool skipRelease=false;
+        if(l==WM_LBUTTONDBLCLK){
+            KillTimer(h,2);
+            skipRelease=true;
+            ShowWindow(preview,SW_RESTORE);
+            SetForegroundWindow(preview);
+        }else if(l==WM_LBUTTONUP){
+            if(!skipRelease)SetTimer(h,2,GetDoubleClickTime(),nullptr);
+            skipRelease=false;
+        }else if(l==WM_RBUTTONUP){
+            KillTimer(h,2);
+            menu();
+        }
         return 0;
+    }
     case WM_TIMER:{
+        if(w==2){KillTimer(h,2);menu();return 0;}
         static double prev=now(),lastPaint=0;
         double t=now();
         updates::tick();

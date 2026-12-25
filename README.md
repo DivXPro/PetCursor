@@ -17,7 +17,7 @@
 | macOS 13+ · Apple silicon | Unzip the download, move `PetCursor.app` to Applications, and open it. | Menu bar |
 | Windows · x64 | Extract the entire folder. Keep `PetCursor.exe` and `PetCursor.dat` together, then run the executable. | System tray, possibly under hidden icons |
 
-**PetCursor starts without opening a window.** Click the cat icon and select **Choose Pet** to switch pets or **Open Preview** to explore the animations. Closing the preview keeps your pet on the desktop. Menus use Simplified Chinese when your system display language is Chinese and English otherwise.
+**PetCursor starts without opening a window.** Double-click the cat icon to open the preview. Single-click for the menu and select **Choose Pet** to switch pets or **Open Preview** to explore the animations. Closing the preview keeps your pet on the desktop. Menus use Simplified Chinese when your system display language is Chinese and English otherwise.
 
 ## Try it
 

@@ -21,6 +21,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 plutil -insert CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+if [ -n "${PET_FRAMES:-}" ]; then
+    mkdir -p "$app/Contents/Resources/OriginalPets"
+    cp "$PET_FRAMES"/*.plist "$app/Contents/Resources/OriginalPets/"
+fi
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 

@@ -78,10 +78,24 @@ struct PreviewSprite: Equatable {
         return result
     }
 
-    private var image: CGImage {
-        let id = "\(key)/\(index)" as NSString
+    private static let originalDirectory = Bundle.main.resourceURL?.appendingPathComponent("OriginalPets")
+    private static let originals = NSCache<NSString, NSArray>()
+    private var original: Data? {
+        guard coat.id >= 2, let directory = Self.originalDirectory else { return nil }
+        let name = "\(coat.rawValue)-\(clip)-\(direction)"
+        if let frames = Self.originals.object(forKey: name as NSString) { return frames[index] as? Data }
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent(name + ".plist"), options: .mappedIfSafe),
+              let frames = try? PropertyListDecoder().decode([Data].self, from: data),
+              frames.count == PreviewClip.byName[clip]?.count else { return nil }
+        Self.originals.totalCostLimit = 32 * 1024 * 1024
+        Self.originals.setObject(frames as NSArray, forKey: name as NSString, cost: data.count)
+        return frames[index]
+    }
+
+    private func image(_ original: Data?) -> CGImage {
+        let id = "\(coat.rawValue)/\(key)/\(index)" as NSString
         if let cached = Self.images.object(forKey: id) { return cached }
-        let source = CGImageSourceCreateWithData(pack.frames[index] as CFData, nil)!
+        let source = CGImageSourceCreateWithData((original ?? pack.frames[index]) as CFData, nil)!
         let result = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)!
         Self.images.setObject(result, forKey: id, cost: result.bytesPerRow * result.height)
         return result
@@ -93,8 +107,9 @@ struct PreviewSprite: Equatable {
         context.translateBy(x: anchor.x, y: anchor.y)
         context.scaleBy(x: scale, y: NSGraphicsContext.current?.isFlipped == true ? -scale : scale)
         context.interpolationQuality = .high
-        if coat.id < 2 {
-            context.draw(image, in: CGRect(x: -96, y: -40, width: 192, height: 168))
+        let frame = original
+        if coat.id < 2 || frame != nil {
+            context.draw(image(frame), in: CGRect(x: -96, y: -40, width: 192, height: 168))
         } else {
             var marks = [PetMark](repeating: PetMark(), count: 128)
             let count = pack.bones[index].withUnsafeBytes { bytes in
