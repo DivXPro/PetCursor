@@ -24,9 +24,12 @@ struct Atlas {
     Clip clips[16];
     unsigned offsets[42817],base[16];
     bool originals=false;
-    struct Entry {int id=-1; Bitmap* image=nullptr; IStream* stream=nullptr;
-        void clear(){delete image;image=nullptr;if(stream)stream->Release();stream=nullptr;id=-1;}
-    } cache[128];
+    struct Entry {
+        int id=-1;
+        Bitmap* image=nullptr;
+        unsigned long long used=0;
+    } cache[192];
+    unsigned long long serial=0;
     bool open(const wchar_t* path){
         file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         if(file==INVALID_HANDLE_VALUE)return false;
@@ -53,21 +56,31 @@ struct Atlas {
         return true;
     }
     Bitmap* get(int coat,int clip,int dir,int frame){
+        if(coat<0||coat>=(originals?12:2)||clip<0||clip>=16||dir<0||dir>=8||frame<0)return nullptr;
         int id=coat*3568+base[clip]+dir*clips[clip].count+frame%clips[clip].count;
-        auto& entry=cache[id%128];
-        if(entry.id==id)return entry.image;
-        entry.clear();
+        Entry* slot=cache;
+        for(auto& entry:cache){
+            if(entry.id==id){entry.used=++serial;return entry.image;}
+            if(entry.used<slot->used)slot=&entry;
+        }
+        IStream* stream=nullptr;
+        if(FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&stream)))return nullptr;
         DWORD len=offsets[id+1]-offsets[id];
-        if(FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&entry.stream)))return nullptr;
-        if(FAILED(entry.stream->Write(bytes+offsets[id],len,nullptr)))return nullptr;
         LARGE_INTEGER zero={};
-        entry.stream->Seek(zero,STREAM_SEEK_SET,nullptr);
-        entry.image=Bitmap::FromStream(entry.stream);
-        entry.id=id;
-        return entry.image;
+        Bitmap* decoded=nullptr;
+        if(SUCCEEDED(stream->Write(bytes+offsets[id],len,nullptr))&&SUCCEEDED(stream->Seek(zero,STREAM_SEEK_SET,nullptr))){
+            Bitmap png(stream);
+            if(png.GetLastStatus()==Ok&&png.GetWidth()&&png.GetHeight())
+                decoded=png.Clone(0,0,int(png.GetWidth()),int(png.GetHeight()),PixelFormat32bppPARGB);
+        }
+        stream->Release();
+        if(!decoded||decoded->GetLastStatus()!=Ok){delete decoded;return nullptr;}
+        delete slot->image;
+        *slot={id,decoded,++serial};
+        return decoded;
     }
     void close(){
-        for(auto& e:cache)e.clear();
+        for(auto& e:cache){delete e.image;e=Entry{};}
         if(bytes)UnmapViewOfFile(bytes);
         if(map)CloseHandle(map);
         if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);
@@ -108,7 +121,11 @@ void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h){
     g.Restore(state);
 }
 double clockTime=0,rate=1;
-double now(){return GetTickCount64()/1000.;}
+double now(){
+    static const double frequency=[](){LARGE_INTEGER n;QueryPerformanceFrequency(&n);return double(n.QuadPart);}();
+    LARGE_INTEGER time;QueryPerformanceCounter(&time);
+    return time.QuadPart/frequency;
+}
 
 namespace audio {
     constexpr wchar_t key[]=L"Software\\PetCursor";
@@ -214,6 +231,19 @@ bool installCursors(){
     transition.target=nullptr;
     return true;
 }
+Bitmap* cursorImages[cursorCount]={};
+void rasterCursor(Graphics&,const cursor::Shape&,float,float);
+void drawCursor(Graphics& g,const cursor::Shape& shape,float x,float y,int id){
+    if(id<0){rasterCursor(g,shape,x,y);return;}
+    auto& image=cursorImages[id];
+    if(!image){
+        image=new Bitmap(80,80,PixelFormat32bppPARGB);
+        Graphics canvas(image);
+        canvas.Clear(Color(0,0,0,0));
+        rasterCursor(canvas,shape,40,40);
+    }
+    g.DrawImage(image,int(x)-40,int(y)-40,80,80);
+}
 void pointer(Graphics& g,POINT pos,double t){
     if(!changed)return;
     CURSORINFO info={sizeof(CURSORINFO)};
@@ -224,6 +254,9 @@ void pointer(Graphics& g,POINT pos,double t){
     if(i==cursorCount){transition.target=nullptr;return;}
     auto& shape=transition.step(cursor::glyphs[i],t,!animate);
     float x=info.ptScreenPos.x-pos.x,y=info.ptScreenPos.y-pos.y;
+    drawCursor(g,shape,x,y,transition.duration==0?int(i):-1);
+}
+void rasterCursor(Graphics& g,const cursor::Shape& shape,float x,float y){
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     for(int pass=0;pass<2;pass++){
         float r=shape.radius+(pass?0:shape.rim);
@@ -263,16 +296,16 @@ struct Motion {
         double idle=t-moved,dx=p.x-x,dy=(p.y-y)/.375;
         double aim=idle>.5?-pi/4:atan2(dx+vx*2,dy+vy*4);
         double err=remainder(aim-yaw,2*pi);
-        yaw+=std::clamp(err*(1-exp(-dt*18)),-dt*14,dt*14);
+        yaw=remainder(yaw+std::clamp(err*(1-exp(-dt*18)),-dt*14,dt*14),2*pi);
         double gap=39.7+std::min(32.,speed*.025);
         double follow=1-exp(-dt*(idle>.5?12:26));
         x+=(dx-sin(yaw)*gap)*follow;
         y+=(dy-cos(yaw)*gap)*.375*follow;
-        dir=(int(lround(yaw*4/pi))+8)%8;
+        dir=(int(lround(yaw*4/pi))%8+8)%8;
         int next=t-click<atlas.clips[8+button].duration?8+button:idle>3.75?6:idle>2.2?5:idle>1?3:speed>185?2:speed>9||fabs(err)>.15?1:0;
         if(next!=clip){phase=0;clip=next;}
-        phase+=dt;
         auto c=atlas.clips[clip];
+        phase=fmod(phase+dt,c.duration);
         index=int(phase*c.count/c.duration)%c.count;
     }
 } motion;
@@ -448,12 +481,14 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
     }
     case WM_TIMER:{
         if(w==2){KillTimer(h,2);menu();return 0;}
-        static double prev=now(),lastPaint=0;
+        static double prev=now(),lastPaint=0,lastDraw=-1;
         double t=now();
+        if(t-lastDraw<.008)return 0;
+        lastDraw=t;
         updates::tick();
         if(enabled)surface.draw();
         if(IsWindowVisible(preview)&&!IsIconic(preview)){
-            if(!paused)clockTime+=std::min(.1,t-prev)*rate;
+            if(!paused)clockTime=fmod(clockTime+std::min(.1,t-prev)*rate,atlas.clips[selected].duration);
             if(!paused&&t-lastPaint>.032){InvalidateRect(preview,nullptr,FALSE);lastPaint=t;}
         }
         prev=t;return 0;
@@ -496,10 +531,25 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     tray.uCallbackMessage=WM_APP+1;tray.hIcon=cls.hIcon;wcscpy(tray.szTip,L"PetCursor");
     if(!Shell_NotifyIconW(NIM_ADD,&tray)||!SetTimer(overlay,1,16,nullptr))return 1;
     enable(true);
-    MSG msg;
-    while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    HANDLE pulse=CreateWaitableTimerExW(nullptr,nullptr,0x00000002,TIMER_ALL_ACCESS);
+    LARGE_INTEGER due;due.QuadPart=-160000;
+    if(pulse&&!SetWaitableTimer(pulse,&due,16,nullptr,nullptr,FALSE)){CloseHandle(pulse);pulse=nullptr;}
+    if(pulse)SetTimer(overlay,1,100,nullptr);
+    MSG msg{};
+    while(msg.message!=WM_QUIT){
+        DWORD wait=MsgWaitForMultipleObjectsEx(pulse?1:0,&pulse,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        if(wait==WAIT_FAILED)break;
+        if(pulse&&wait==WAIT_OBJECT_0)SendMessageW(overlay,WM_TIMER,1,0);
+        for(int i=0;i<32&&PeekMessageW(&msg,nullptr,0,0,PM_REMOVE);i++){
+            if(msg.message==WM_QUIT)break;
+            TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+    }
+    if(pulse)CloseHandle(pulse);
     audio::stop();enable(false);Shell_NotifyIconW(NIM_DELETE,&tray);KillTimer(overlay,1);
-    DestroyWindow(preview);DestroyWindow(overlay);surface.close();atlas.close();GdiplusShutdown(token);
+    DestroyWindow(preview);DestroyWindow(overlay);surface.close();atlas.close();
+    for(auto* image:cursorImages)delete image;
+    GdiplusShutdown(token);
     if(catIcon)DestroyIcon(catIcon);
     if(activeDot)CloseHandle(activeDot);
     if(watcher)CloseHandle(watcher);

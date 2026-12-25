@@ -1,0 +1,60 @@
+name: Windows rendering
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/windows-frame-pacing]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install --target .build/win ziglang==0.13.0
+          bash Windows/build.sh
+          bash Windows/render-check.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-check
+          path: |
+            .build/Windows/PetCursor/render-check.exe
+            .build/Windows/PetCursor/PetCursor.exe
+            .build/Windows/PetCursor/PetCursor.dat
+          retention-days: 1
+  test:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: render-check
+      - shell: pwsh
+        run: |
+          ./render-check.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Render check failed' }
+          $app = Start-Process ./PetCursor.exe -PassThru
+          Add-Type 'using System; using System.Runtime.InteropServices; public class DesktopTest {
+            [DllImport("user32.dll")] public static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr p, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+          }'
+          Start-Sleep 3
+          $overlay = [DesktopTest]::FindWindow('PetCursor','')
+          $preview = [DesktopTest]::FindWindow('PetCursor','PetCursor · Preview')
+          if (!$overlay -or !$preview) { throw 'Missing windows' }
+          [void][DesktopTest]::PostMessage($overlay,32769,1,515)
+          Start-Sleep 1
+          if (![DesktopTest]::IsWindowVisible($preview)) { throw 'Preview failed' }
+          foreach ($i in 1..480) {
+            [void][DesktopTest]::SetCursorPos((450-200*[Math]::Sin($i/10)),(350+160*[Math]::Cos($i/10)))
+            Start-Sleep -Milliseconds 16
+            if ($i -eq 240) { [void][DesktopTest]::PostMessage($preview,16,0,0) }
+            if ($app.HasExited) { throw 'Application exited' }
+          }
+          if ([DesktopTest]::IsWindowVisible($preview)) { throw 'Preview stuck' }
+          [void][DesktopTest]::PostMessage($overlay,16,0,0)
+          if (!$app.WaitForExit(5000) -or $app.ExitCode -ne 0) { throw 'Unresponsive' }
