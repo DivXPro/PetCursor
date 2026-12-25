@@ -1,6 +1,5 @@
 import UniformTypeIdentifiers
 import AppKit
-import PetMotion
 
 final class Playground: NSView {
     private static let actions: [(title: String, clip: String, still: Double)] = [
@@ -274,10 +273,10 @@ final class Playground: NSView {
         if !inWindow && action == nil { highlight(enabled ? "sleep" : "idle") }
     }
 
-    func follower(_ motion: PetMotion, time: Double, interactive: Bool) -> SpriteFrame? {
+    func follower(_ motion: Animator, time: Double, interactive: Bool) -> SpriteFrame? {
         if interactive && demo { return nil }
         let frame = SpriteFrame(motion)
-        let name = frame.sheet.components(separatedBy: "-")[0]
+        let name = frame.preview.clip
         let direction = (Int((motion.heading * 4 / .pi).rounded()) + 8) % 8
         if interactive, let action, let clip = PreviewClip.byName[action] {
             return SpriteFrame(PreviewSprite(coat: coat, clip: action, direction: direction, index: clip.frame(at: time - start)))

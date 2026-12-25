@@ -6,8 +6,7 @@ let package = Package(
     products: [.executable(name: "PetCursor", targets: ["PetCursor"])],
     targets: [
         .target(name: "PetMotion"),
-        .target(name: "PetArt"),
-        .executableTarget(name: "PetCursor", dependencies: ["PetMotion","PetArt"], resources: [.copy("Sprites")]),
+        .executableTarget(name: "PetCursor", dependencies: ["PetMotion"], resources: [.copy("Sprites")]),
         .testTarget(name: "PetMotionTests", dependencies: ["PetMotion"])
     ]
 )

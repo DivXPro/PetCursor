@@ -76,9 +76,11 @@ bash Windows/build.sh
 
 The [release workflow](.github/workflows/release.yml) builds both packages when a tag such as `v1.0.0` matches the version in [VERSION](VERSION).
 
+macOS renders pets with Metal. Windows uses Direct3D 11 with a WARP software fallback. After changing the rig or poses, run `bash scripts/rig-data.sh` on macOS to regenerate the Windows animation data.
+
 ## Credits
 
-Animation frames for the ten additional pets were exported using the character designs and renderer from [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor/tree/6c4a85cf945ceb73bed632f1c0c596e6c654696a). The upstream repository does not specify a redistribution license.
+The pet designs, poses, and rendering code are adapted from [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor/tree/6c4a85cf945ceb73bed632f1c0c596e6c654696a). The upstream repository does not specify a redistribution license.
 
 Cat animations and sound effects come from [Cat cursor](https://cat-cursor-xi.vercel.app/) by [@bitan_builds](https://x.com/bitan_builds). Rights to those assets remain with their creator.
 

@@ -1,21 +1,37 @@
 import AppKit
-import PetMotion
 
 private final class OverlayPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 private final class OverlayView: NSView {
-    private var position = CGPoint.zero
-    private var sprite: SpriteFrame?
+    private let pet = CatView(frame: CGRect(origin: .zero, size: SpriteRenderer.size))
     private var cursorFrame: CursorFrame?
+    private var lastDraw: (coat: Coat, action: Act, time: Float)?
 
-    func update(_ frame: SpriteFrame?, at point: CGPoint, cursor: CursorFrame?) {
-        guard cursor != cursorFrame || sprite != frame || position != point else { return }
-        position = point
-        sprite = frame
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        addSubview(pet)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func update(_ frame: SpriteFrame?, at point: CGPoint, cursor: CursorFrame?, live: Animator) {
+        if cursor != cursorFrame { needsDisplay = true }
         cursorFrame = cursor
-        needsDisplay = true
+        pet.isHidden = frame == nil
+        guard let frame, let window else { return }
+        let anchor = SpriteRenderer.anchor
+        pet.setFrameOrigin(CGPoint(x: point.x - window.frame.minX - anchor.x,
+                                   y: point.y - window.frame.minY - anchor.y))
+        let a = frame.isOverride ? frame.preview.animator(heading: live.heading) : live
+        let coat = frame.preview.coat
+        if !frame.isOverride, a.act == .sit || a.act == .sleep || a.act == .idle,
+           a.t > 1, let previous = lastDraw, previous.coat == coat, previous.action == a.act,
+           a.time >= previous.time, a.time - previous.time < 1.0 / 24 { return }
+        pet.render(a, Style.builtins[coat.id])
+        lastDraw = frame.isOverride ? nil : (coat, a.act, a.time)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -24,19 +40,21 @@ private final class OverlayView: NSView {
         context.saveGState()
         context.translateBy(x: -window.frame.minX, y: -window.frame.minY)
         cursorFrame?.draw(in: context)
-        if let sprite { SpriteRenderer.draw(sprite, at: position, in: context) }
+
         context.restoreGState()
     }
 }
 
 final class DesktopFollower {
-    var sprite: (PetMotion, Double) -> SpriteFrame? = { motion, _ in SpriteFrame(motion) }
+    var sprite: (Animator, Double) -> SpriteFrame? = { motion, _ in SpriteFrame(motion) }
     private let cursor = DesktopCursor()
     private let overlay = OverlayView()
     private let panel: OverlayPanel
     private var renderer = CursorRenderer()
     private var monitors: [Any] = []
-    private var motion: PetMotion?
+    private var live = Follower()
+    private var lastTick: Double?
+    private var clicks = MouseSample()
     private var press: CGPoint?
     private var dragging = false
     private(set) var enabled = false
@@ -60,20 +78,31 @@ final class DesktopFollower {
         guard !enabled else { return }
         replacesCursor = cursor?.enable() == true
         enabled = true
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            self?.clicks.scroll += event.scrollingDeltaY
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            self?.clicks.scroll += event.scrollingDeltaY
+            return event
+        }) { monitors.append(local) }
         let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: buttons, handler: { [weak self] _ in
-            self?.mouseDown()
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: buttons, handler: { [weak self] event in
+            self?.mouseDown(event.buttonNumber)
             PetSound.shared.play("pat")
         }) { monitors.append(global) }
         if let local = NSEvent.addLocalMonitorForEvents(matching: buttons, handler: { [weak self] event in
-            self?.mouseDown()
+            self?.mouseDown(event.buttonNumber)
             return event
         }) { monitors.append(local) }
     }
 
-    private func mouseDown() {
+    private func mouseDown(_ button: Int) {
+        switch button {
+        case 0: clicks.leftClicks += 1
+        case 1: clicks.rightClicks += 1
+        default: clicks.otherClicks += 1
+        }
         press = NSEvent.mouseLocation
-        motion?.click(at: ProcessInfo.processInfo.systemUptime)
     }
 
     func stop() {
@@ -90,7 +119,8 @@ final class DesktopFollower {
     func suspend() {
         cursor?.restore()
         if panel.isVisible { panel.orderOut(nil) }
-        motion = nil
+        lastTick = nil
+        clicks = MouseSample()
         renderer.reset()
     }
 
@@ -108,7 +138,7 @@ final class DesktopFollower {
     func tick(at time: Double) {
         guard enabled else { return }
         let point = NSEvent.mouseLocation
-        guard !NSApp.isHidden, let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else {
+        guard !NSApp.isHidden, NSScreen.screens.contains(where: { $0.frame.contains(point) }) else {
             suspend()
             return
         }
@@ -117,14 +147,30 @@ final class DesktopFollower {
             ? renderer.frame(at: point, time: time, dragging: dragging) : nil
         if frame == nil { cursor?.restore() }
 
-        var next = motion ?? PetMotion(pointer: point, time: time, bounds: screen.visibleFrame)
-        next.advance(pointer: point, time: time, bounds: screen.visibleFrame)
-        motion = next
-        display(next, sprite: sprite(next, time), at: point, cursorFrame: frame)
+        if lastTick == nil {
+            live = Follower()
+            live.size = 2.0 / 3
+            live.jump(to: CGPoint(x: point.x + 16, y: point.y + 8))
+        }
+        clicks.p = point
+        let buttons = NSEvent.pressedMouseButtons
+        clicks.left = buttons & 1 != 0
+        clicks.right = buttons & 2 != 0
+        clicks.other = buttons & 4 != 0
+        live.step(min(0.05, max(0.001, time - (lastTick ?? time - 1.0 / 60))), clicks)
+        switch live.cue {
+        case .fall: PetSound.shared.play("fall")
+        case .purr: PetSound.shared.play("purr")
+        case .roll: PetSound.shared.play("roll")
+        default: break
+        }
+        clicks = MouseSample()
+        lastTick = time
+        display(sprite: sprite(live.anim, time), at: point, cursorFrame: frame)
     }
 
-    private func display(_ next: PetMotion, sprite: SpriteFrame?, at point: CGPoint, cursorFrame: CursorFrame?) {
-        let cat = CGRect(x: next.position.x - SpriteRenderer.anchor.x, y: next.position.y - SpriteRenderer.anchor.y,
+    private func display(sprite: SpriteFrame?, at point: CGPoint, cursorFrame: CursorFrame?) {
+        let cat = CGRect(x: live.pos.x - SpriteRenderer.anchor.x, y: live.pos.y - SpriteRenderer.anchor.y,
                          width: SpriteRenderer.size.width, height: SpriteRenderer.size.height)
         let base = CGRect(x: point.x.rounded() - 176, y: point.y.rounded() - 144, width: 352, height: 288)
         let frame = base.union(cat).integral
@@ -135,7 +181,7 @@ final class DesktopFollower {
             panel.setFrameOrigin(frame.origin)
             overlay.needsDisplay = true
         }
-        overlay.update(sprite, at: next.position, cursor: cursorFrame)
+        overlay.update(sprite, at: live.pos, cursor: cursorFrame, live: live.anim)
         if !panel.isVisible { panel.orderFrontRegardless() }
         panel.displayIfNeeded()
         guard panel.isVisible, panel.isOnActiveSpace else {
@@ -143,7 +189,7 @@ final class DesktopFollower {
             return
         }
         if cursorFrame != nil && cursor?.hide() != true {
-            overlay.update(sprite, at: next.position, cursor: nil)
+            overlay.update(sprite, at: live.pos, cursor: nil, live: live.anim)
             panel.displayIfNeeded()
         }
     }

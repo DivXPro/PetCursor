@@ -1,5 +1,6 @@
-import AppKit
 import PetMotion
+import Metal
+import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var window: NSWindow?
@@ -214,7 +215,12 @@ if CommandLine.arguments.contains("--smoke-check") {
     if checkCursors { _ = NSApplication.shared }
     let point = CGPoint(x: 128, y: 128)
     let bounds = CGRect(x: 0, y: 0, width: 256, height: 256)
-    var cat = PetMotion(pointer: point, time: 0, bounds: bounds)
+    let follower = Follower()
+    follower.size = 2.0 / 3
+    follower.jump(to: point)
+    var sample = MouseSample()
+    sample.p = point
+    for _ in 0..<120 { follower.step(1.0 / 60, sample) }
     let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 256, pixelsHigh: 256,
                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -259,50 +265,47 @@ if CommandLine.arguments.contains("--smoke-check") {
         }
         print("光标之间直接变形、黑色填充、白色描边和热点覆盖通过")
     }
-    func drawSample(_ cursor: CursorFrame?) {
-        graphics.cgContext.clear(bounds)
-        SpriteRenderer.draw(cat, cursor: cursor, in: graphics.cgContext)
-    }
-    func rimBrightness() -> CGFloat {
-        drawSample(CursorFrame(point: point, shape: .dot))
-        return bitmap.colorAt(x: 133, y: 128)!.redComponent
-    }
-    func visibleArea(_ frame: CursorFrame) -> CGFloat {
-        func alphaSum() -> CGFloat {
-            var total: CGFloat = 0
-            for y in 116..<140 {
-                for x in 116..<140 {
-                    total += bitmap.colorAt(x: x, y: y)!.alphaComponent
-                }
-            }
-            return total
+    precondition(PreviewClip.all.count == 16 && Style.builtins.count == Coat.allCases.count)
+    for style in Style.builtins {
+        for clip in PreviewClip.all {
+            let a = PetAnimation.animator(clip.name, 0.5, Float(clip.duration), -.pi / 4)
+            let f = buildRig(a.pose, style: style, heading: a.heading + a.spin, eyes: a.eyes,
+                             spinner: -1, time: a.time, wind: a.wind)
+            precondition(f.prims.count > 0 && f.prims.allSatisfy { $0.a.x.isFinite && $0.b.y.isFinite })
         }
-        drawSample(nil)
-        let baseline = alphaSum()
-        drawSample(frame)
-        return alphaSum() - baseline
     }
-    drawSample(nil)
-    precondition(bitmap.colorAt(x: 128, y: 128)!.alphaComponent < 0.02)
-    precondition(bitmap.colorAt(x: 156, y: 90)!.alphaComponent > 0.9)
-    precondition(rimBrightness() > 0.9)
-    precondition(bitmap.colorAt(x: 128, y: 128)!.alphaComponent == 1)
-    let text = checkCursors ? CursorGlyph(.iBeam).map { CursorFrame(point: point, shape: $0.shape) } : nil
-    precondition(!checkCursors || text != nil)
-    let initialArea = text.map(visibleArea)
-    cat.click(at: 0)
-    cat.advance(pointer: point, time: 0.19, bounds: bounds)
-    precondition(rimBrightness() < 0.2)
-    if let text, let initialArea {
-        precondition(initialArea > 0 && visibleArea(text) < initialArea * 0.6)
+    guard MTLCreateSystemDefaultDevice() != nil else {
+        print("Rig checks passed, Metal device unavailable")
+        exit(0)
     }
-    cat.advance(pointer: point, time: 0.45, bounds: bounds)
-    precondition(rimBrightness() > 0.9)
-    if let text, let initialArea {
-        precondition(visibleArea(text) > initialArea * 0.9)
-        print("文本光标的前爪遮挡和收爪恢复通过")
+    func coverage(_ cursor: CursorFrame?) -> Double {
+        let a = follower.anim
+        let style = Style.builtins[0]
+        let frame = buildRig(a.pose, style: style, heading: a.heading + a.spin, eyes: a.eyes,
+                             spinner: -1, time: a.time, wind: a.wind)
+        let image = Renderer.shared.image(frame, crop: CGRect(x: 0, y: 0, width: 240, height: 220), scale: 2)!
+        let context = graphics.cgContext
+        context.clear(bounds)
+        cursor?.draw(in: context)
+        context.draw(image, in: CGRect(origin: CGPoint(x: follower.pos.x - SpriteRenderer.anchor.x,
+                                                      y: follower.pos.y - SpriteRenderer.anchor.y), size: SpriteRenderer.size))
+        precondition(bitmap.colorAt(x: 65, y: 120)!.alphaComponent == 0, "Opaque Metal background")
+        var alpha = 0.0
+        for y in 115...140 { for x in 115...140 { alpha += bitmap.colorAt(x: x, y: y)!.alphaComponent } }
+        return alpha
     }
-    print("原生光标下的猫咪绘制、圆点、前爪遮挡和收爪恢复均通过")
+    func visibleArea() -> Double { coverage(CursorFrame(point: point, shape: .dot)) - coverage(nil) }
+    let before = visibleArea()
+    sample.leftClicks = 1
+    follower.step(1.0 / 60, sample)
+    sample.leftClicks = 0
+    for _ in 0..<10 { follower.step(1.0 / 60, sample) }
+    let pressed = visibleArea()
+    for _ in 0..<40 { follower.step(1.0 / 60, sample) }
+    let after = visibleArea()
+    print("Metal cursor areas", before, pressed, after)
+    fflush(stdout)
+    precondition(before > 5 && pressed < before * 0.75 && after > before * 0.85)
 } else {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)

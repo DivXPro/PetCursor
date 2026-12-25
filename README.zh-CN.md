@@ -76,9 +76,11 @@ bash Windows/build.sh
 
 推送与 [VERSION](VERSION) 一致的版本标签（如 `v1.0.0`）后，[GitHub Actions](.github/workflows/release.yml) 会自动构建并发布两个平台的安装包。
 
+macOS 使用 Metal 实时绘制宠物。Windows 使用 Direct3D 11，硬件加速不可用时使用 WARP 软件渲染。修改骨骼或动作后，在 macOS 运行 `bash scripts/rig-data.sh` 重新生成 Windows 动画数据。
+
 ## 素材来源
 
-新增的 10 种宠物使用 [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor/tree/6c4a85cf945ceb73bed632f1c0c596e6c654696a) 的角色设计和渲染器导出动作帧。原仓库未声明再分发许可。
+宠物造型、动作和渲染代码改编自 [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor/tree/6c4a85cf945ceb73bed632f1c0c596e6c654696a)。原仓库未声明再分发许可。
 
 猫咪动画与音效来自 [@bitan_builds](https://x.com/bitan_builds) 的 [Cat cursor](https://cat-cursor-xi.vercel.app/)，相关素材权利归原作者所有。
 

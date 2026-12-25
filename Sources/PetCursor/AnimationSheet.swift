@@ -1,7 +1,8 @@
 import AppKit
 
 final class AnimationSheet: NSView {
-    var coat = Coat.black { didSet { needsDisplay = true } }
+    private let player = CatView(frame: .zero)
+    var coat = Coat.black { didSet { renderPlayer(); needsDisplay = true } }
     private(set) var clipIndex = 1
     private(set) var direction = 6
     private(set) var frameIndex = 0
@@ -28,6 +29,7 @@ final class AnimationSheet: NSView {
 
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: 1080, height: 700))
+        addSubview(player)
         for (i,title) in PreviewClip.titles.enumerated() {
             let button = PreviewButton(title) { [weak self] in self?.selectClip(i) }
             addSubview(button)
@@ -80,6 +82,10 @@ final class AnimationSheet: NSView {
 
     override func layout() {
         super.layout()
+        let k = min(playerRect.width / 167, playerHeight / 162) * 2 / 3
+        player.frame = CGRect(x: playerRect.midX - 120*k, y: playerHeight * 0.74 - 162*k,
+                              width: 240*k, height: 220*k)
+        renderPlayer()
         for (i, button) in clips.enumerated() {
             button.frame = CGRect(x: panelX + CGFloat(i % 4)*97, y: 6 + CGFloat(i/4)*46, width: 90, height: 40)
         }
@@ -98,7 +104,17 @@ final class AnimationSheet: NSView {
         skeleton.frame = CGRect(x: panelX + 164, y: padY + 74, width: 108, height: 42)
     }
 
+    private func renderPlayer() {
+        guard window != nil, !isHiddenOrHasHiddenAncestor, player.frame.intersects(visibleRect) else { return }
+        let cycle = clip.duration + (clip.loop ? 0 : 0.6)
+        let progress = min(1, clock.truncatingRemainder(dividingBy: cycle) / clip.duration)
+        let sprite = PreviewSprite(coat: coat, clip: clip.name, direction: direction, index: frameIndex)
+        player.render(sprite.animator(progress: playing ? Float(progress) : nil),
+                      Style.builtins[coat.id], bones: bones)
+    }
+
     private func sync() {
+        renderPlayer()
         for (i,button) in clips.enumerated() { button.selected = i == clipIndex }
         for (i,button) in directions.enumerated() { button.selected = i == direction }
         for (i,button) in speeds.enumerated() { button.selected = speed == [0.25, 0.5, 1][i] }
@@ -137,13 +153,13 @@ final class AnimationSheet: NSView {
 
     func advance(time: Double) {
         defer { lastTime = time }
-        guard playing, let lastTime else { return }
+        guard playing, let lastTime else { if lastTime == nil { renderPlayer() }; return }
         clock += min(0.1, time - lastTime) * speed
+        renderPlayer()
         let next = clip.frame(at: clock)
         guard next != frameIndex else { return }
         frameIndex = next
         slider.integerValue = next
-        setNeedsDisplay(playerRect)
         setNeedsDisplay(CGRect(x: panelX + 160, y: 202, width: 200, height: 44))
     }
 
@@ -195,8 +211,6 @@ final class AnimationSheet: NSView {
                                             y: center.y + radius*0.3375*cos(angle)-r*0.375,
                                             width: r*2, height: r*0.75)).fill()
             }
-            PreviewSprite(coat: coat, clip: clip.name, direction: direction, index: frameIndex)
-                .draw(at: center, scale: scale, bones: bones, in: context)
             PreviewStyle.label(localized("第 \(frameIndex + 1) 帧  /  共 \(clip.count) 帧", "Frame \(frameIndex + 1) / \(clip.count)"), x: panelX+238, y: 224,
                                size: 14, bold: false, color: PreviewStyle.muted)
             NSColor.lightGray.setFill()

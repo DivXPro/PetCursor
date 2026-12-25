@@ -1,5 +1,4 @@
 import AppKit
-import PetMotion
 
 enum PreviewStyle {
     static let background = NSColor(white: 0.918, alpha: 1)
@@ -190,7 +189,7 @@ final class PreviewView: NSView {
         else { play.advance(time: time, enabled: enabled) }
     }
 
-    func sprite(_ motion: PetMotion, time: Double) -> SpriteFrame? {
+    func sprite(_ motion: Animator, time: Double) -> SpriteFrame? {
         guard let window, window.isVisible, window.isKeyWindow, !window.isMiniaturized,
               bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
         else { return SpriteFrame(motion) }
