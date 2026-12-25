@@ -225,13 +225,18 @@ struct Motion {
         double aim=idle>.5?-pi/4:atan2(dx+vx*2,dy+vy*4);
         double err=remainder(aim-yaw,2*pi);
         yaw=remainder(yaw+std::clamp(err*(1-exp(-dt*18)),-dt*14,dt*14),2*pi);
-        double gap=39.7+std::min(32.,speed*.025);
+        double gap=22+std::min(32.,speed*.025);
         double follow=1-exp(-dt*(idle>.5?12:26));
         x+=(dx-sin(yaw)*gap)*follow;
         y+=(dy-cos(yaw)*gap)*.375*follow;
         dir=(int(lround(yaw*4/pi))%8+8)%8;
-        int next=t-click<atlas.clips[8+button].duration?8+button:idle>3.75?6:idle>2.2?5:idle>1?3:speed>185?2:speed>9||fabs(err)>.15?1:0;
+        int next=t-click<atlas.clips[8+button].duration?8+button:idle>40?6:idle>6?3:speed>185?2:speed>9||fabs(err)>.15?1:0;
         if(next!=clip){phase=0;clip=next;}
+        if(clip>=8&&clip<=10){
+            double align=1-exp(-dt*45);
+            x+=(p.x-x-sin(yaw)*22)*align;
+            y+=(p.y-y-cos(yaw)*9.24+1)*align;
+        }
         auto c=atlas.clips[clip];
         phase=fmod(phase+dt,c.duration);
         index=int(phase*c.count/c.duration)%c.count;
@@ -328,6 +333,8 @@ void menu(){
     if(result==4)PostQuitMessage(0);
 }
 
+std::unique_ptr<Bitmap> strip;
+int stripKey=-1;
 void paint(HWND h){
     PAINTSTRUCT ps;HDC target=BeginPaint(h,&ps);
     Bitmap canvas(960,620,PixelFormat32bppPARGB);
@@ -358,10 +365,18 @@ void paint(HWND h){
         for(int i=0;i<8;i++)button(480+i%4*72,413+i/4*48,66,dirs[i],direction==i);
         button(790,413,115,rate==1?L"1 ×":rate==.5?L"0.5 ×":L"0.25 ×",false);
         button(790,461,115,enabled?ui(L"还原光标",L"Restore"):ui(L"开启宠物",L"Enable Pet"),enabled);
-        for(int i=0;i<12;i++){
-            int j=i*(c.count-1)/11;
-            drawPet(g,selected,direction,j,80*i-19,510,118,103);
+        int key=coat*128+selected*8+direction;
+        if(!strip||stripKey!=key){
+            strip.reset(new Bitmap(960,110,PixelFormat32bppPARGB));
+            Graphics film(strip.get());
+            film.Clear(Color(0,0,0,0));
+            for(int i=0;i<12;i++){
+                int j=i*(c.count-1)/11;
+                drawPet(film,selected,direction,j,80*i-19,0,118,103);
+            }
+            stripKey=key;
         }
+        g.DrawImage(strip.get(),0,510,960,110);
     }
     {Graphics screen(target);screen.DrawImage(&canvas,0,0,960,620);}
     EndPaint(h,&ps);
@@ -459,6 +474,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     tray.cbSize=sizeof tray;tray.hWnd=overlay;tray.uID=1;tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;
     tray.uCallbackMessage=WM_APP+1;tray.hIcon=cls.hIcon;wcscpy(tray.szTip,L"PetCursor");
     if(!Shell_NotifyIconW(NIM_ADD,&tray)||!SetTimer(overlay,1,16,nullptr))return 1;
+    gpu.nonblocking=true;
     enable(true);
     HANDLE pulse=CreateWaitableTimerExW(nullptr,nullptr,0x00000002,TIMER_ALL_ACCESS);
     LARGE_INTEGER due;due.QuadPart=-160000;
@@ -478,6 +494,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     audio::stop();enable(false);Shell_NotifyIconW(NIM_DELETE,&tray);KillTimer(overlay,1);
     DestroyWindow(preview);DestroyWindow(overlay);surface.close();atlas.close();
     for(auto* image:cursorImages)delete image;
+    strip.reset();
     GdiplusShutdown(token);
     if(catIcon)DestroyIcon(catIcon);
     if(activeDot)CloseHandle(activeDot);

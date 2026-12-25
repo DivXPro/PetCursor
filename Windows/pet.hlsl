@@ -46,6 +46,7 @@ float4 shade(float2 at) {
         float2 gy = float2(1, 2.1); float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
         S = smin(S, ds, 6); if (part == 7) contact = min(contact, ds);
     }
+    if (D > u.p1.y + 4 && S > 10 && contact > 9) return 0;
     if (best < -9e3) { win = near; wt = nt; }
     Prim w = pr[win];
     int part = int(w.info.x), pat = int(u.p1.x);
@@ -178,3 +179,5 @@ float4 fs(float4 pos : SV_Position) : SV_Target {
     if (max(e.x, max(e.y, e.z)) < .06) return c;
     return (shade(pos.xy + float2(-.125, -.375)) + shade(pos.xy + float2(.375, -.125)) + shade(pos.xy + float2(-.375, .125)) + shade(pos.xy + float2(.125, .375))) * .25;
 }
+
+float4 basic(float4 pos : SV_Position) : SV_Target { return shade(pos.xy); }

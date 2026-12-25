@@ -39,6 +39,30 @@ int main(){
     std::sort(times.begin(),times.end());
     printf("%zu frames, CPU render ms median %.3f p95 %.3f p99 %.3f max %.3f\n",
         times.size(),times[times.size()/2],times[times.size()*95/100],times[times.size()*99/100],times.back());
+    gpu.nonblocking=true;
+    times.clear();
+    timeBeginPeriod(1);
+    double epoch=now();
+    for(int i=0;i<660;i++){
+        coat=i/60;
+        double remaining=epoch+i/60.-now();
+        if(remaining>.001)Sleep(DWORD(remaining*1000));
+        double start=now();
+        {
+            Bitmap frame(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)surface.bits);
+            Graphics g(&frame);
+            g.Clear(Color(0,0,0,0));
+            drawPet(g,2,0,0,96,32,192,168,i*.06f,fmodf(i/26.f,1.f));
+        }
+        REQUIRE(!renderFailed);
+        times.push_back((now()-start)*1000);
+    }
+    timeEndPeriod(1);
+    std::sort(times.begin(),times.end());
+    auto& pixels=gpu.targets[0].pixels;
+    REQUIRE(std::count_if(pixels.begin(),pixels.end(),[](BYTE x){return x>0;})>100);
+    printf("Async completed %u/660 in %.2fs; UI ms median %.3f p95 %.3f p99 %.3f\n",
+        gpu.completed,now()-epoch,times[330],times[627],times[653]);
     for(auto* image:cursorImages)delete image;
     surface.close();atlas.close();GdiplusShutdown(token);
 }

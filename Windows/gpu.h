@@ -18,7 +18,7 @@ struct PoseKey {
 
 struct Atlas {
     Clip clips[16];
-    std::vector<PoseKey> tracks[11][16];
+    std::vector<PoseKey> tracks[11][16],leftTracks[11][16];
     std::unique_ptr<Bitmap> frog;
     ComPtr<IStream> stream;
     bool open(const wchar_t* path){
@@ -27,7 +27,8 @@ struct Atlas {
         auto read=[&](void* dst,size_t size){return fread(dst,1,size,file.get())==size;};
         char magic[4];
         if(!read(magic,4)||memcmp(magic,"RIG1",4)||!read(clips,sizeof clips))return false;
-        for(auto& pet:tracks)for(int j=0;j<16;j++){
+        for(int side=0;side<2;side++)for(auto& pet:(side?leftTracks:tracks))for(int j=0;j<16;j++){
+            if(side&&j!=0&&j!=3&&j!=4&&j!=5&&j!=6&&j!=11)continue;
             auto c=clips[j];
             if(!c.count||c.count>64||!(c.duration>0&&c.duration<10))return false;
             pet[j].resize(c.count+1);
@@ -71,10 +72,15 @@ struct GPU {
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11Buffer> constants,primitives;
     bool software=false;
+    bool nonblocking=false;
+    unsigned completed=0;
+    ComPtr<ID3D11RasterizerState> scissor;
     struct Target {
         ComPtr<ID3D11Texture2D> color,readback;
         ComPtr<ID3D11RenderTargetView> view;
         int w=0,h=0;
+        int pending=-1,visible=-1;
+        std::vector<BYTE> pixels;
     } targets[3];
     bool init(){
         auto start=[&](D3D_DRIVER_TYPE type){
@@ -83,6 +89,18 @@ struct GPU {
         };
         software=!start(D3D_DRIVER_TYPE_HARDWARE);
         if(software&&!start(D3D_DRIVER_TYPE_WARP))return false;
+        ComPtr<IDXGIDevice> dxgi;
+        ComPtr<IDXGIAdapter> adapter;
+        DXGI_ADAPTER_DESC info={};
+        if(SUCCEEDED(device.As(&dxgi))&&SUCCEEDED(dxgi->GetAdapter(&adapter))&&SUCCEEDED(adapter->GetDesc(&info))){
+            software=software||(info.VendorId==0x1414&&info.DeviceId==0x8c);
+            fprintf(stderr,"D3D adapter %ls (%04x:%04x)\n",info.Description,info.VendorId,info.DeviceId);
+        }
+        D3D11_RASTERIZER_DESC raster={};
+        raster.FillMode=D3D11_FILL_SOLID;raster.CullMode=D3D11_CULL_NONE;
+        raster.ScissorEnable=TRUE;raster.DepthClipEnable=TRUE;
+        if(FAILED(device->CreateRasterizerState(&raster,&scissor)))return false;
+        ctx->RSSetState(scissor.Get());
         static const char shader[]=
 #include "shader.inc"
         ;
@@ -94,7 +112,7 @@ struct GPU {
             return SUCCEEDED(hr);
         };
         ComPtr<ID3DBlob> v,p;
-        if(!compile("vs","vs_4_0",&v)||!compile("fs","ps_4_0",&p))return false;
+        if(!compile("vs","vs_4_0",&v)||!compile(software?"basic":"fs","ps_4_0",&p))return false;
         if(FAILED(device->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vs))||
            FAILED(device->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&ps)))return false;
         D3D11_BUFFER_DESC desc={};
@@ -125,7 +143,8 @@ struct GPU {
         return true;
     }
     bool render(Graphics& g,int pet,int clip,float angle,float phase,int x,int y,int w,int h){
-        auto& track=atlas.tracks[pet][clip];
+        auto& other=atlas.leftTracks[pet][clip];
+        auto& track=cosf(angle)<0&&!other.empty()?other:atlas.tracks[pet][clip];
         float sample=std::clamp(phase,0.f,1.f)*atlas.clips[clip].count;
         size_t index=std::min(size_t(sample),track.size()-2);
         auto& a=track[index];auto& b=track[index+1];
@@ -139,6 +158,11 @@ struct GPU {
         u.up=project.turn(mix(a.u.up,b.u.up),false);
         u.p1.w=mix(a.u.p1,b.u.p1).w;u.p2=mix(a.u.p2,b.u.p2);
         u.view.w=mix(a.u.view,b.u.view).w;
+        float left=240,right=0,top=0,bottom=220;
+        auto include=[&](float x,float y,float radius){
+            left=std::min(left,x-radius);right=std::max(right,x+radius);
+            top=std::max(top,y+radius);bottom=std::min(bottom,y-radius);
+        };
         Bone bones[100]={};
         for(size_t i=0;i<a.bones.size();i++){
             auto& l=a.bones[i];auto& r=f?b.bones[i]:l;auto& o=bones[i];
@@ -146,28 +170,56 @@ struct GPU {
             o.a=project.turn(mix(l.a,r.a),true,sh);
             o.b=project.turn(mix(l.b,r.b),true,sh+2);
             o.shadow={sh[0],sh[1],sh[2],sh[3]};
+            include(o.a.x,o.a.y,o.a.w+12);include(o.b.x,o.b.y,o.b.w+12);
+            include(sh[0],sh[1],o.a.w+12);include(sh[2],sh[3],o.b.w+12);
             o.up=project.turn(mix(l.up,r.up),false);o.info=l.info;
         }
         int kind=w==192?0:w>192?1:2;
-        int width=kind==0?168:kind==1?(software?216:420):96;
+        int width=kind==0?(software?120:168):kind==1?(software?192:420):96;
         int height=width*11/12;
         auto& t=targets[kind];
         if(!prepare(t,width,height))return false;
+        float scale=w/288.f;
+        auto composite=[&](BYTE* bytes,int stride){
+            Bitmap image(width,height,stride,PixelFormat32bppPARGB,bytes);
+            g.DrawImage(&image,x+w*.5f-120*scale,y+h*128.f/168-162*scale,240*scale,220*scale);
+        };
+        bool async=nonblocking&&kind==0;
+        if(async&&t.pending>=0){
+            D3D11_MAPPED_SUBRESOURCE map;
+            HRESULT hr=ctx->Map(t.readback.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&map);
+            if(hr==DXGI_ERROR_WAS_STILL_DRAWING){
+                if(t.visible==pet)composite(t.pixels.data(),width*4);
+                return true;
+            }
+            if(FAILED(hr))return false;
+            t.pixels.resize(width*height*4);
+            for(int row=0;row<height;row++)memcpy(t.pixels.data()+row*width*4,(BYTE*)map.pData+row*map.RowPitch,width*4);
+            ctx->Unmap(t.readback.Get(),0);
+            t.visible=t.pending;t.pending=-1;completed++;
+        }
         u.view.x=width/240.f;u.view.y=float(height);
         ctx->UpdateSubresource(constants.Get(),0,nullptr,&u,0,0);
         ctx->UpdateSubresource(primitives.Get(),0,nullptr,bones,0,0);
         auto view=t.view.Get();ctx->OMSetRenderTargets(1,&view,nullptr);
         D3D11_VIEWPORT vp={0,0,float(width),float(height),0,1};
         ctx->RSSetViewports(1,&vp);
+        D3D11_RECT bounds={LONG(floorf(left*u.view.x)),LONG(floorf(height-top*u.view.x)),
+                           LONG(ceilf(right*u.view.x)),LONG(ceilf(height-bottom*u.view.x))};
+        ctx->RSSetScissorRects(1,&bounds);
+        const float clear[4]={};
+        ctx->ClearRenderTargetView(view,clear);
         ctx->Draw(3,0);
         ctx->CopyResource(t.readback.Get(),t.color.Get());
+        if(async){
+            ctx->Flush();
+            t.pending=pet;
+            if(t.visible==pet)composite(t.pixels.data(),width*4);
+            return true;
+        }
         D3D11_MAPPED_SUBRESOURCE map;
         if(FAILED(ctx->Map(t.readback.Get(),0,D3D11_MAP_READ,0,&map)))return false;
-        float scale=w/288.f;
-        {
-            Bitmap image(width,height,map.RowPitch,PixelFormat32bppPARGB,(BYTE*)map.pData);
-            g.DrawImage(&image,x+w*.5f-120*scale,y+h*128.f/168-162*scale,240*scale,220*scale);
-        }
+        composite((BYTE*)map.pData,map.RowPitch);
         ctx->Unmap(t.readback.Get(),0);
         return true;
     }
