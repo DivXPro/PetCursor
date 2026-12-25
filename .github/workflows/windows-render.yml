@@ -10,12 +10,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
-          python3 -m pip install --target .build/win ziglang==0.13.0
-          bash Windows/build.sh
-          bash Windows/render-check.sh
+      - name: Install build tools
+        timeout-minutes: 5
+        run: |
+          python3 -m pip install --target .build/win ziglang==0.13.0 imageio-ffmpeg==0.6.0
+          ln -s "$(PYTHONPATH=.build/win python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" .build/win/ffmpeg
+          echo "$PWD/.build/win" >> "$GITHUB_PATH"
+      - run: bash Windows/build.sh
+        timeout-minutes: 8
+      - run: bash Windows/render-check.sh
+        timeout-minutes: 5
       - uses: actions/upload-artifact@v4
         with:
           name: render-check
