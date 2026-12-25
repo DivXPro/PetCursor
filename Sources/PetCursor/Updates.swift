@@ -7,8 +7,8 @@ final class Updates: NSObject {
         let tag_name: String
         let assets: [Asset]
     }
-    private let check = NSMenuItem(title: "检查更新…", action: #selector(manual), keyEquivalent: "")
-    private let automatic = NSMenuItem(title: "自动更新", action: #selector(toggle), keyEquivalent: "")
+    private let check = NSMenuItem(title: localized("检查更新…", "Check for Updates…"), action: #selector(manual), keyEquivalent: "")
+    private let automatic = NSMenuItem(title: localized("自动更新", "Automatic Updates"), action: #selector(toggle), keyEquivalent: "")
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
 
     func attach(_ menu: NSMenu) {
@@ -29,8 +29,8 @@ final class Updates: NSObject {
     private func notify(_ text: String, ask: Bool) -> Bool {
         let alert = NSAlert()
         alert.messageText = text
-        alert.addButton(withTitle: ask ? "更新并重启" : "好")
-        if ask { alert.addButton(withTitle: "稍后") }
+        alert.addButton(withTitle: ask ? localized("更新并重启", "Update and Restart") : localized("好", "OK"))
+        if ask { alert.addButton(withTitle: localized("稍后", "Later")) }
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertFirstButtonReturn
     }
@@ -38,9 +38,9 @@ final class Updates: NSObject {
     private func run(_ background: Bool) {
         guard check.isEnabled else { return }
         check.isEnabled = false
-        check.title = "正在检查更新…"
+        check.title = localized("正在检查更新…", "Checking for Updates…")
         Task { @MainActor in
-            defer { check.isEnabled = true; check.title = "检查更新…" }
+            defer { check.isEnabled = true; check.title = localized("检查更新…", "Check for Updates…") }
             do {
                 let api = URL(string: "https://api.github.com/repos/DivXPro/PetCursor/releases/latest")!
                 var request = URLRequest(url: api, cachePolicy: .reloadIgnoringLocalCacheData)
@@ -51,14 +51,14 @@ final class Updates: NSObject {
                 guard tag.wholeMatch(of: try Regex("v[0-9]+[.][0-9]+[.][0-9]+")) != nil else { throw URLError(.badServerResponse) }
                 let next = String(tag.dropFirst())
                 guard next.compare(version, options: .numeric) == .orderedDescending else {
-                    if !background { _ = notify("当前已是最新版本 v" + version, ask: false) }
+                    if !background { _ = notify(localized("当前已是最新版本 v", "You’re up to date. Version ") + version, ask: false) }
                     return
                 }
                 let name = "PetCursor-macOS.zip"
                 guard let digest = release.assets.first(where: { $0.name == name })?.digest,
                       Bundle.main.bundleURL.pathExtension == "app" else { throw URLError(.badServerResponse) }
-                guard background || notify("发现新版本 " + tag, ask: true) else { return }
-                check.title = "正在下载更新…"
+                guard background || notify(localized("发现新版本 ", "New version available ") + tag, ask: true) else { return }
+                check.title = localized("正在下载更新…", "Downloading Update…")
                 let url = URL(string: "https://github.com/DivXPro/PetCursor/releases/download/" + tag + "/" + name)!
                 let (zip, _) = try await URLSession.shared.download(from: url)
                 let hash = try await Task.detached {
@@ -68,7 +68,7 @@ final class Updates: NSObject {
                 if background && automatic.state != .on { return }
                 try install(zip, next)
             } catch {
-                if !background { _ = notify("更新失败，" + error.localizedDescription, ask: false) }
+                if !background { _ = notify(localized("更新失败，", "Update failed. ") + error.localizedDescription, ask: false) }
             }
         }
     }

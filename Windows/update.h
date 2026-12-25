@@ -27,7 +27,7 @@ void check(bool manual){
     PROCESS_INFORMATION proc={};
     if(CreateProcessW(path,command,nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&info,&proc)){
         CloseHandle(proc.hThread);worker=proc.hProcess;
-    }else if(manual)MessageBoxW(preview,L"无法启动更新程序",L"PetCursor",MB_OK);
+    }else if(manual)MessageBoxW(preview,ui(L"无法启动更新程序",L"Could not start the updater"),L"PetCursor",MB_OK);
 }
 void tick(){
     if(worker){

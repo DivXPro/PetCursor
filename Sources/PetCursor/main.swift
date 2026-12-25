@@ -3,15 +3,16 @@ import PetMotion
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var window: NSWindow?
+    private let pets = NSMenu()
     private let updates = Updates()
-    private let soundItem = NSMenuItem(title: "猫咪音效", action: #selector(toggleSound), keyEquivalent: "")
+    private let soundItem = NSMenuItem(title: localized("宠物音效", "Pet Sounds"), action: #selector(toggleSound), keyEquivalent: "")
     private let loginItem = LoginItem()
     private var preview: PreviewView?
     private lazy var desktop = DesktopFollower()
     private var timer: Timer?
     private var suspended = Set<Notification.Name>()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private lazy var toggle = NSButton(checkboxWithTitle: "猫咪效果", target: self, action: #selector(toggleEffects))
+    private lazy var toggle = NSButton(checkboxWithTitle: localized("宠物效果", "Pet Effects"), target: self, action: #selector(toggleEffects))
     private let effectItem = NSMenuItem(title: "", action: #selector(toggleEffects), keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -31,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func makePreview() -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 680),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "PetCursor · 预览"
+        window.title = localized("PetCursor · 预览", "PetCursor · Preview")
         window.minSize = NSSize(width: 810, height: 555)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
@@ -64,15 +65,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         effectItem.target = self
         menu.addItem(effectItem)
-        menu.addItem(withTitle: "打开预览", action: #selector(showPreview), keyEquivalent: "1").target = self
+        let picker = menu.addItem(withTitle: localized("选择宠物", "Choose Pet"), action: nil, keyEquivalent: "")
+        picker.submenu = pets
+        for coat in Coat.allCases {
+            let item = pets.addItem(withTitle: coat.title, action: #selector(choosePet(_:)), keyEquivalent: "")
+            item.tag = coat.id
+            item.state = coat == Coat.chosen ? .on : .off
+            item.target = self
+        }
+        menu.addItem(withTitle: localized("打开预览", "Open Preview"), action: #selector(showPreview), keyEquivalent: "1").target = self
         menu.addItem(.separator())
         menu.addItem(loginItem.item)
         soundItem.target = self
         menu.addItem(soundItem)
         updates.attach(menu)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 PetCursor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.addItem(withTitle: localized("退出 PetCursor", "Quit PetCursor"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         statusItem.menu = menu
+    }
+
+    @objc private func choosePet(_ sender: NSMenuItem) {
+        Coat.chosen = Coat.allCases[sender.tag]
+        preview?.selectCoat(Coat.chosen)
+        for item in pets.items { item.state = item == sender ? .on : .off }
     }
 
     @objc private func toggleSound() {
@@ -81,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        for item in pets.items { item.state = item.tag == Coat.chosen.id ? .on : .off }
         loginItem.refresh()
         soundItem.state = PetSound.shared.enabled ? .on : .off
     }
@@ -89,15 +105,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         let app = NSMenuItem()
         menu.addItem(app); let sub = NSMenu(); app.submenu = sub
-        let preview = NSMenuItem(title: "打开预览", action: #selector(showPreview), keyEquivalent: "1")
+        let preview = NSMenuItem(title: localized("打开预览", "Open Preview"), action: #selector(showPreview), keyEquivalent: "1")
         preview.target = self; sub.addItem(preview)
-        sub.addItem(withTitle: "关闭预览", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        sub.addItem(withTitle: localized("关闭预览", "Close Preview"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         sub.addItem(.separator())
-        sub.addItem(NSMenuItem(title: "退出 PetCursor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        let editMenu = NSMenu(title: "编辑")
-        let edit = NSMenuItem(title: "编辑", action: nil, keyEquivalent: "")
+        sub.addItem(NSMenuItem(title: localized("退出 PetCursor", "Quit PetCursor"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        let editMenu = NSMenu(title: localized("编辑", "Edit"))
+        let edit = NSMenuItem(title: localized("编辑", "Edit"), action: nil, keyEquivalent: "")
         edit.submenu = editMenu; menu.addItem(edit)
-        for (title, action, key) in [("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+        for (title, action, key) in [(localized("剪切", "Cut"), "cut:", "x"), (localized("复制", "Copy"), "copy:", "c"), (localized("粘贴", "Paste"), "paste:", "v"), (localized("全选", "Select All"), "selectAll:", "a")] {
             editMenu.addItem(NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: key))
         }
         NSApp.mainMenu = menu
@@ -124,9 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func syncEffectControls() {
         let enabled = desktop.enabled
         toggle.state = enabled ? .on : .off
-        effectItem.title = enabled ? "还原系统光标" : "开启猫咪效果"
-        statusItem.button?.toolTip = enabled ? "PetCursor · 猫咪效果已开启" : "PetCursor · 使用系统光标"
-        toggle.toolTip = enabled ? "还原系统光标" : "开启猫咪效果"
+        effectItem.title = enabled ? localized("还原系统光标", "Restore System Cursor") : localized("开启宠物效果", "Enable Pet Effects")
+        statusItem.button?.toolTip = enabled ? localized("PetCursor · 宠物效果已开启", "PetCursor · Pet effects on") : localized("PetCursor · 使用系统光标", "PetCursor · System cursor")
+        toggle.toolTip = enabled ? localized("还原系统光标", "Restore System Cursor") : localized("开启宠物效果", "Enable Pet Effects")
         if !enabled { preview?.play.reset() }
     }
 

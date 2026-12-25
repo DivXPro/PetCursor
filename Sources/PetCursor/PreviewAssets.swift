@@ -1,7 +1,24 @@
 import AppKit
 import PetMotion
+import PetArt
 
-enum Coat: String { case black, orange }
+private let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+
+func localized(_ zh: String, _ en: String) -> String { chinese ? zh : en }
+
+enum Coat: String, CaseIterable {
+    case black, orange, tuxedo, calico, siamese, smoke, fox, bunny, bear, puppy, santa, frog
+
+    static var chosen = Coat(rawValue: UserDefaults.standard.string(forKey: "Pet") ?? "") ?? .black {
+        didSet { UserDefaults.standard.set(chosen.rawValue, forKey: "Pet") }
+    }
+    var id: Int { Self.allCases.firstIndex(of: self)! }
+    var title: String {
+        let zh = ["黑猫","橘猫","奶牛猫","三花猫","暹罗猫","灰虎斑","赤狐","白兔","棕熊","小狗","圣诞猫","青蛙"]
+        let en = ["Black Cat","Tabby","Tuxedo","Calico","Siamese","Smoke","Fox","Bunny","Bear","Puppy","Santa Cat","Frog"]
+        return localized(zh[id], en[id])
+    }
+}
 
 struct PreviewClip: Decodable {
     let name: String
@@ -13,7 +30,7 @@ struct PreviewClip: Decodable {
         let url = Bundle.module.url(forResource: "clips", withExtension: "json", subdirectory: "Sprites/Preview")!
         return try! JSONDecoder().decode([PreviewClip].self, from: Data(contentsOf: url))
     }()
-    static let titles = ["待机","行走","奔跑","坐下","加载","趴下","睡觉","醒来","左爪","右爪","双爪","转圈摔倒","呼噜转身","伸展","喵叫","翻滚"]
+    static let titles = [localized("待机", "Idle"),localized("行走", "Walk"),localized("奔跑", "Run"),localized("坐下", "Sit"),localized("加载", "Loading"),localized("趴下", "Lie"),localized("睡觉", "Sleep"),localized("醒来", "Wake"),localized("左爪", "Left"),localized("右爪", "Right"),localized("双爪", "Both"),localized("转圈摔倒", "Spin"),localized("呼噜转身", "Purr"),localized("伸展", "Stretch"),localized("喵叫", "Meow"),localized("翻滚", "Roll")]
     static let byName = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
 
     func frame(at elapsed: Double) -> Int {
@@ -43,7 +60,7 @@ struct PreviewSprite: Equatable {
     let direction: Int
     let index: Int
 
-    private var key: String { "\(coat.rawValue)-\(clip)-\(direction)" }
+    private var key: String { "\(coat == .orange ? "orange" : "black")-\(clip)-\(direction)" }
     private var pack: Pack {
         if let cached = Self.packs.object(forKey: key as NSString) { return cached }
         let url = Bundle.module.url(forResource: key, withExtension: "plist", subdirectory: "Sprites/Preview")!
@@ -68,7 +85,36 @@ struct PreviewSprite: Equatable {
         context.translateBy(x: anchor.x, y: anchor.y)
         context.scaleBy(x: scale, y: NSGraphicsContext.current?.isFlipped == true ? -scale : scale)
         context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: -96, y: -40, width: 192, height: 168))
+        if coat.id < 2 {
+            context.draw(image, in: CGRect(x: -96, y: -40, width: 192, height: 168))
+        } else {
+            var marks = [PetMark](repeating: PetMark(), count: 128)
+            let count = pack.bones[index].withUnsafeBytes { bytes in
+                petMarks(Int32(coat.id), Int32(direction), clip == "sleep" ? 1 : 0,
+                         bytes.bindMemory(to: UInt8.self).baseAddress, Int32(bytes.count), &marks, 128)
+            }
+            context.setLineCap(.round)
+            for outline in [true, false] {
+                for mark in marks.prefix(Int(count)) {
+                    let color = outline ? 0xffffff : Int(mark.rgb)
+                    let radius = CGFloat(mark.radius) + (outline ? 2 : 0)
+                    let a = CGPoint(x: CGFloat(mark.a.x), y: -CGFloat(mark.a.y))
+                    let b = CGPoint(x: CGFloat(mark.b.x), y: -CGFloat(mark.b.y))
+                    let rgb = CGColor(red: CGFloat(color >> 16)/255, green: CGFloat((color >> 8)&255)/255,
+                                      blue: CGFloat(color&255)/255, alpha: 1)
+                    if a == b {
+                        context.setFillColor(rgb)
+                        context.fillEllipse(in: CGRect(origin: a, size: .zero).insetBy(dx: -radius, dy: -radius))
+                    } else {
+                        context.setStrokeColor(rgb)
+                        context.setLineWidth(2 * radius)
+                        context.move(to: a)
+                        context.addLine(to: b)
+                        context.strokePath()
+                    }
+                }
+            }
+        }
         guard bones else { return }
         let data = pack.bones[index]
         var offset = 0

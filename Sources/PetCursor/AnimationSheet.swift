@@ -14,7 +14,7 @@ final class AnimationSheet: NSView {
     private var transport: [PreviewButton] = []
     private var directions: [PreviewButton] = []
     private var speeds: [PreviewButton] = []
-    private let skeleton = PreviewButton("显示骨骼") {}
+    private let skeleton = PreviewButton(localized("显示骨骼", "Bones")) {}
     private let slider = NSSlider()
     private var clip: PreviewClip { PreviewClip.all[clipIndex] }
     private var panelX: CGFloat { bounds.width - 411 }
@@ -33,7 +33,7 @@ final class AnimationSheet: NSView {
             addSubview(button)
             clips.append(button)
         }
-        for (i,title) in ["上一帧","暂停","下一帧"].enumerated() {
+        for (i,title) in [localized("上一帧", "Previous"),localized("暂停", "Pause"),localized("下一帧", "Next")].enumerated() {
             let button = PreviewButton(title) { [weak self] in
                 guard let self else { return }
                 if i == 1 { playing.toggle(); resumeClock(); sync() }
@@ -43,8 +43,8 @@ final class AnimationSheet: NSView {
             addSubview(button)
             transport.append(button)
         }
-        for (i,name) in ["下","右下","右","右上","上","左上","左","左下"].enumerated() {
-            let button = PreviewButton("朝向" + name) { [weak self] in self?.setDirection(i) }
+        for (i,name) in [localized("下", "S"),localized("右下", "SE"),localized("右", "E"),localized("右上", "NE"),localized("上", "N"),localized("左上", "NW"),localized("左", "W"),localized("左下", "SW")].enumerated() {
+            let button = PreviewButton(localized("朝向", "Facing ") + name) { [weak self] in self?.setDirection(i) }
             button.symbol = ["arrow.down","arrow.down.right","arrow.right","arrow.up.right","arrow.up",
                              "arrow.up.left","arrow.left","arrow.down.left"][i]
             directions.append(button)
@@ -65,7 +65,7 @@ final class AnimationSheet: NSView {
         slider.target = self
         slider.action = #selector(scrub)
         slider.trackFillColor = PreviewStyle.ink
-        slider.setAccessibilityLabel("动画帧")
+        slider.setAccessibilityLabel(localized("动画帧", "Frame"))
         addSubview(slider)
         sync()
     }
@@ -104,7 +104,7 @@ final class AnimationSheet: NSView {
         for (i,button) in speeds.enumerated() { button.selected = speed == [0.25, 0.5, 1][i] }
         skeleton.selected = bones
         transport[1].symbol = playing ? "pause.fill" : "play.fill"
-        transport[1].setAccessibilityLabel(playing ? "暂停" : "播放")
+        transport[1].setAccessibilityLabel(playing ? localized("暂停", "Pause") : localized("播放", "Play"))
         slider.maxValue = Double(clip.count - 1)
         slider.integerValue = frameIndex
         needsDisplay = true
@@ -197,7 +197,7 @@ final class AnimationSheet: NSView {
             }
             PreviewSprite(coat: coat, clip: clip.name, direction: direction, index: frameIndex)
                 .draw(at: center, scale: scale, bones: bones, in: context)
-            PreviewStyle.label("第 \(frameIndex + 1) 帧  /  共 \(clip.count) 帧", x: panelX+238, y: 224,
+            PreviewStyle.label(localized("第 \(frameIndex + 1) 帧  /  共 \(clip.count) 帧", "Frame \(frameIndex + 1) / \(clip.count)"), x: panelX+238, y: 224,
                                size: 14, bold: false, color: PreviewStyle.muted)
             NSColor.lightGray.setFill()
             NSBezierPath(ovalIn: CGRect(x: panelX+65, y: padY+65, width: 8, height: 8)).fill()
@@ -210,7 +210,7 @@ final class AnimationSheet: NSView {
             let title = PreviewClip.titles[i]
             let titleWidth = CGFloat(title.count) * 18
             PreviewStyle.label(title, x: 24 + titleWidth/2, y: top+25, size: 18, bold: true, color: .black)
-            PreviewStyle.label("\(entry.count) 帧 · \(entry.duration) 秒", x: 93 + titleWidth, y: top+26,
+            PreviewStyle.label(localized("\(entry.count) 帧 · \(entry.duration) 秒", "\(entry.count) frames · \(entry.duration) s"), x: 93 + titleWidth, y: top+26,
                                size: 13, bold: false, color: PreviewStyle.muted)
             for n in 0..<frameCount(entry) {
                 let point = CGPoint(x: 24 + (CGFloat(n%columns)+0.5)*unit, y: top+104+CGFloat(n/columns)*74)

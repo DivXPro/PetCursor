@@ -4,10 +4,10 @@ import PetMotion
 
 final class Playground: NSView {
     private static let actions: [(title: String, clip: String, still: Double)] = [
-        ("移动","walk",0.3), ("左键","pawLeft",0.27), ("右键","pawRight",0.27),
-        ("中键","pawBoth",0.27), ("拖毛线球","stretch",0.2), ("加载","loading",0),
-        ("滚动","roll",0.86), ("喵叫","meow",0.4), ("轻摇","purr360",0.18),
-        ("用力摇","spinFall",0.74), ("休息","sleep",0.4)
+        (localized("移动", "Move"),"walk",0.3), (localized("左键", "Left"),"pawLeft",0.27), (localized("右键", "Right"),"pawRight",0.27),
+        (localized("中键", "Middle"),"pawBoth",0.27), (localized("拖毛线球", "Yarn"),"stretch",0.2), (localized("加载", "Loading"),"loading",0),
+        (localized("滚动", "Scroll"),"roll",0.86), (localized("喵叫", "Meow"),"meow",0.4), (localized("轻摇", "Shake"),"purr360",0.18),
+        (localized("用力摇", "Spin"),"spinFall",0.74), (localized("休息", "Rest"),"sleep",0.4)
     ]
     var coat = Coat.black { didSet { buttons.forEach { $0.needsDisplay = true }; needsDisplay = true } }
     var audible: Bool {
@@ -57,7 +57,7 @@ final class Playground: NSView {
         }
         file.onPress = { [weak self] in self?.openNote() }
         let menu = NSMenu()
-        for (title, selector) in [("打开",#selector(openNote)),("重命名",#selector(rename)),("显示简介",#selector(info))] {
+        for (title, selector) in [(localized("打开", "Open"),#selector(openNote)),(localized("重命名", "Rename"),#selector(rename)),(localized("显示简介", "Get Info"),#selector(info))] {
             menu.addItem(withTitle: title, action: selector, keyEquivalent: "").target = self
         }
         file.menu = menu
@@ -65,7 +65,7 @@ final class Playground: NSView {
         let text = NSTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 144))
         text.font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
         text.textContainerInset = NSSize(width: 14, height: 14)
-        text.string = "喵～\n\n在这里输入或选中文字，观察光标的变化。"
+        text.string = localized("喵～\n\n在这里输入或选中文字，观察光标的变化。", "Type or select text here to see the cursor change.")
         text.isRichText = false
         let content = NSViewController()
         content.view = text
@@ -83,12 +83,12 @@ final class Playground: NSView {
 
     @objc private func rename() {
         let alert = NSAlert()
-        alert.messageText = "重命名预览文件"
+        alert.messageText = localized("重命名预览文件", "Rename Preview File")
         let input = NSTextField(string: documentName)
         input.frame.size = NSSize(width: 220, height: 24)
         alert.accessoryView = input
-        alert.addButton(withTitle: "完成")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: localized("完成", "Done"))
+        alert.addButton(withTitle: localized("取消", "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty {
@@ -101,7 +101,7 @@ final class Playground: NSView {
     @objc private func info() {
         let alert = NSAlert()
         alert.messageText = documentName
-        alert.informativeText = "预览用纯文本。内容保留到 PetCursor 退出。"
+        alert.informativeText = localized("预览用纯文本。内容保留到 PetCursor 退出。", "This text is kept until you quit PetCursor.")
         alert.runModal()
     }
 
@@ -283,8 +283,7 @@ final class Playground: NSView {
             return SpriteFrame(PreviewSprite(coat: coat, clip: action, direction: direction, index: clip.frame(at: time - start)))
         }
         if interactive { highlight(name) }
-        guard coat == .orange else { return frame }
-        return SpriteFrame(PreviewSprite(coat: coat, clip: name, direction: direction, index: frame.index))
+        return frame
     }
 
     private func drawAction(_ item: (title: String, clip: String, still: Double), button: PreviewButton) {

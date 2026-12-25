@@ -82,8 +82,8 @@ final class PreviewView: NSView {
     private let scroll = NSScrollView()
     private let toggle: NSButton
     private var tabs: [PreviewButton] = []
-    private var coats: [PreviewButton] = []
-    private let sound = PreviewButton("猫咪音效") {}
+    private let coats = NSPopUpButton()
+    private let sound = PreviewButton(localized("宠物音效", "Pet Sounds")) {}
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
 
@@ -97,27 +97,17 @@ final class PreviewView: NSView {
         scroll.autohidesScrollers = true
         scroll.documentView = sheet
         addSubview(scroll)
-        for (index, name) in ["互动区","精灵图"].enumerated() {
+        for (index, name) in [localized("互动区", "Play"),localized("精灵图", "Sheet")].enumerated() {
             let tab = PreviewButton(name) { [weak self] in self?.selectPage(index) }
             tab.baseColor = .clear
             tab.activeColor = PreviewStyle.paper
             tabs.append(tab)
             addSubview(tab)
         }
-        for (i, coat) in [Coat.black, .orange].enumerated() {
-            let button = PreviewButton(i == 0 ? "黑猫" : "橘猫") { [weak self] in self?.selectCoat(coat) }
-            button.render = { b in
-                if b.selected || b.hover {
-                    PreviewStyle.pill(b.bounds, b.selected ? PreviewStyle.gold : .white)
-                    PreviewStyle.pill(b.bounds.insetBy(dx: 2, dy: 2), PreviewStyle.paper)
-                }
-                NSBezierPath(ovalIn: b.bounds.insetBy(dx: 2, dy: 2)).addClip()
-                PreviewSprite(coat: coat, clip: "sit", direction: 0, index: 0)
-                    .draw(at: CGPoint(x: b.bounds.midX, y: 57), scale: 0.61, bones: false, in: NSGraphicsContext.current!.cgContext)
-            }
-            coats.append(button)
-            addSubview(button)
-        }
+        coats.addItems(withTitles: Coat.allCases.map(\.title))
+        coats.target = self
+        coats.action = #selector(choosePet)
+        addSubview(coats)
         sound.baseColor = .clear
         sound.onPress = { [weak self] in
             guard let self else { return }
@@ -129,14 +119,14 @@ final class PreviewView: NSView {
         addSubview(sound)
         addSubview(toggle)
         selectPage(0)
-        selectCoat(.black)
+        selectCoat(Coat.chosen)
     }
 
     required init?(coder: NSCoder) { nil }
 
     func syncSound() {
         sound.symbol = play.audible ? "speaker.wave.2.fill" : "speaker.slash.fill"
-        sound.toolTip = play.audible ? "关闭猫咪音效" : "打开猫咪音效"
+        sound.toolTip = play.audible ? localized("关闭宠物音效", "Mute Pet Sounds") : localized("打开宠物音效", "Enable Pet Sounds")
     }
 
     override func viewDidMoveToWindow() {
@@ -162,11 +152,13 @@ final class PreviewView: NSView {
         window?.invalidateCursorRects(for: self)
     }
 
+    @objc private func choosePet() { selectCoat(Coat.allCases[coats.indexOfSelectedItem]) }
+
     func selectCoat(_ coat: Coat) {
+        Coat.chosen = coat
         play.coat = coat
         sheet.coat = coat
-        coats[0].selected = coat == .black
-        coats[1].selected = coat == .orange
+        coats.selectItem(at: coat.id)
     }
 
     override func layout() {
@@ -176,12 +168,10 @@ final class PreviewView: NSView {
         scroll.frame = play.frame
         sheet.resize(width: scroll.contentSize.width, height: scroll.contentSize.height)
         toggle.frame = CGRect(x: w - 123, y: 24, width: 112, height: 26)
-        for (i, button) in coats.enumerated() {
-            button.frame = CGRect(x: w - 234 + CGFloat(i) * 50, y: 13, width: 46, height: 46)
-        }
-        sound.frame = CGRect(x: w - 285, y: 16, width: 40, height: 40)
+        coats.frame = CGRect(x: w - 251, y: 22, width: 125, height: 28)
+        sound.frame = CGRect(x: w - 295, y: 16, width: 40, height: 40)
         for i in tabs.indices {
-            tabs[i].frame = CGRect(x: w - 468 + CGFloat(i) * 83, y: 15, width: 80, height: 42)
+            tabs[i].frame = CGRect(x: w - 478 + CGFloat(i) * 83, y: 15, width: 80, height: 42)
         }
     }
 

@@ -13,7 +13,6 @@ struct SpriteFrame: Equatable {
     }
 
     init(_ motion: PetMotion) {
-        preview = nil
         let direction = (Int((motion.heading * 16 / .pi).rounded()) + 32) % 32
         let clip: (name: String, count: Int)
         switch motion.pose {
@@ -29,6 +28,8 @@ struct SpriteFrame: Equatable {
         }
         sheet = "\(clip.name)-\(direction)"
         index = min(clip.count - 1, Int(motion.phase * Double(clip.count)))
+        preview = Coat.chosen == .black ? nil : PreviewSprite(coat: Coat.chosen, clip: clip.name,
+            direction: (Int((motion.heading * 4 / .pi).rounded()) + 8) % 8, index: index)
     }
 }
 

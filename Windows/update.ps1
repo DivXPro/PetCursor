@@ -2,6 +2,10 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 $manual = $env:PET_MANUAL -eq '1'
+function Localize($zh, $en) {
+    if ((Get-UICulture).TwoLetterISOLanguageName -eq 'zh') { return $zh }
+    return $en
+}
 function Notify([string]$text) {
     [void][Windows.Forms.MessageBox]::Show($text,'PetCursor')
 }
@@ -9,31 +13,31 @@ try {
     $api = 'https://api.github.com/repos/DivXPro/PetCursor/releases/latest'
     $release = Invoke-RestMethod -Uri $api -UserAgent 'PetCursor' -TimeoutSec 30
     $tag = $release.tag_name
-    if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {throw '无法识别版本'}
+    if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {throw (Localize '无法识别版本' "Unknown version")}
     if ([version]$tag.Substring(1) -le [version]$env:PET_VERSION) {
-        if ($manual) { Notify "当前已是最新版本 v$env:PET_VERSION" }
+        if ($manual) { Notify (Localize "当前已是最新版本 v$env:PET_VERSION" "You are up to date. Version $env:PET_VERSION") }
         exit
     }
-    if ($manual -and [Windows.Forms.MessageBox]::Show("发现新版本 $tag，是否安装并重启？",'PetCursor','YesNo') -ne 'Yes') {exit}
+    if ($manual -and [Windows.Forms.MessageBox]::Show((Localize "发现新版本 $tag，是否安装并重启？" "Install $tag and restart?"),'PetCursor','YesNo') -ne 'Yes') {exit}
     $name = 'PetCursor-Windows-x64.zip'
     $asset = $release.assets | Where-Object name -eq $name
-    if ($asset.digest -notmatch '^sha256:[a-f0-9]{64}$') {throw '缺少下载校验信息'}
+    if ($asset.digest -notmatch '^sha256:[a-f0-9]{64}$') {throw (Localize '缺少下载校验信息' "Missing checksum")}
     $app = Get-Process -Id $env:PET_PID
     $root = Split-Path -Parent $app.Path
     $stage = Join-Path $root ('.update-' + [guid]::NewGuid())
     [void][IO.Directory]::CreateDirectory($stage)
     $zip = Join-Path $stage $name
     Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/DivXPro/PetCursor/releases/download/$tag/$name" -OutFile $zip -TimeoutSec 300
-    if ('sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $asset.digest) {throw '下载校验失败'}
+    if ('sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $asset.digest) {throw (Localize '下载校验失败' "Checksum mismatch")}
     Expand-Archive -LiteralPath $zip -DestinationPath $stage
     $files = 'PetCursor.exe','PetCursor.dat'
     foreach ($file in $files) {
-        if (!(Test-Path -LiteralPath "$stage\PetCursor\$file" -PathType Leaf)) {throw '安装包不完整'}
+        if (!(Test-Path -LiteralPath "$stage\PetCursor\$file" -PathType Leaf)) {throw (Localize '安装包不完整' "Incomplete package")}
     }
     if ($app.HasExited) {exit}
     if (!$manual -and !(Get-ItemPropertyValue HKCU:\Software\PetCursor AutoUpdate)) {exit}
     [void][IO.File]::WriteAllText($env:PET_READY,'ready')
-    if (!$app.WaitForExit(15000)) {throw '程序未退出'}
+    if (!$app.WaitForExit(15000)) {throw (Localize '程序未退出' "PetCursor did not exit")}
     try {
         foreach ($file in $files) {
             [IO.File]::Move("$root\$file","$stage\$file.old")
@@ -51,5 +55,5 @@ try {
     }
     Remove-Item -LiteralPath $stage -Recurse -Force
 } catch {
-    if ($manual) {Notify ("更新失败，" + $_.Exception.Message)}
+    if ($manual) {Notify ((Localize "更新失败，" "Update failed. ") + $_.Exception.Message)}
 }

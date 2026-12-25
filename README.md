@@ -1,7 +1,7 @@
 <p align="center"><img src="Artwork/Cat.svg" width="88" alt="PetCursor"></p>
 <h1 align="center">PetCursor</h1>
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-<p align="center">A desktop cat that chases your mouse, taps the pointer when you click, and curls up when you stop.</p>
+<p align="center">A desktop pet that chases your mouse, taps the pointer when you click, and curls up when you stop.</p>
 <p align="center">
   <a href="https://github.com/DivXPro/PetCursor/releases/latest/download/PetCursor-macOS.zip">Download for macOS</a> ·
   <a href="https://github.com/DivXPro/PetCursor/releases/latest/download/PetCursor-Windows-x64.zip">Download for Windows</a> ·
@@ -17,7 +17,7 @@
 | macOS 13+ · Apple silicon | Unzip the download, move `PetCursor.app` to Applications, and open it. | Menu bar |
 | Windows · x64 | Extract the entire folder. Keep `PetCursor.exe` and `PetCursor.dat` together, then run the executable. | System tray, possibly under hidden icons |
 
-**PetCursor starts without opening a window.** Click the cat icon and choose **打开预览** (Open Preview). Closing the preview keeps the cat on your desktop. The app’s menus are currently in Simplified Chinese.
+**PetCursor starts without opening a window.** Click the cat icon and select **Choose Pet** to switch pets or **Open Preview** to explore the animations. Closing the preview keeps your pet on the desktop. Menus use Simplified Chinese when your system display language is Chinese and English otherwise.
 
 ## Try it
 
@@ -25,7 +25,13 @@
 - **Move from text to a link or window edge.** The dot stretches into an I-beam, hand, or resize arrow. Supported shapes morph directly into each other around the click point.
 - **Click once.** The paw reaches over the pointer. The overlay lets the click pass through to the app underneath.
 
-Both versions include a black cat and an orange tabby, 16 animations, eight directions, and frame-by-frame playback. On macOS, try dragging the yarn in **互动区** (Playground) or turn on **显示骨骼** (Show Bones) in **精灵图** (Sprite Sheet). The macOS coat selector changes the preview only. On Windows it also changes the desktop cat.
+## Pets and animations
+
+Choose from Black Cat, Tabby, Tuxedo, Calico, Siamese, Smoke, Fox, Bunny, Bear, Puppy, Santa Cat, and Frog. Your choice applies to both the desktop and preview and is saved between launches.
+
+![All 12 pets in the same walking pose](Artwork/Preview/pets.png)
+
+Explore 16 animations in eight directions, one frame at a time. On macOS, drag the yarn in **Play** or turn on **Bones** in **Sheet**.
 
 <details>
 <summary>See the macOS sprite player</summary>
@@ -38,12 +44,14 @@ Both versions include a black cat and an orange tabby, 16 animations, eight dire
 
 | Menu item | What it does |
 | --- | --- |
-| 还原系统光标 / 开启猫咪效果 | Restore the system pointer or bring the cat back. |
-| 猫咪音效 | Toggle click and animation sounds. The setting is saved between launches. |
-| 开机自启动 | Start PetCursor when you sign in. |
-| 检查更新… | Check GitHub Releases and ask before installing a newer version. |
-| 自动更新 | Opt in to automatic installation and restart. Off by default. |
-| 退出 PetCursor | Restore the system pointer and quit. |
+| Restore System Cursor / Enable Pet Effects | Restore the system pointer or bring your pet back. |
+| Choose Pet | Switch pets on the desktop and in the preview. |
+| Open Preview | Browse animations and inspect individual frames. |
+| Pet Sounds | Toggle click and animation sounds. The setting is saved between launches. |
+| Launch at Login | Start PetCursor when you sign in. |
+| Check for Updates… | Check GitHub Releases and ask before installing a newer version. |
+| Automatic Updates | Opt in to automatic installation and restart. Off by default. |
+| Quit PetCursor | Restore the system pointer and quit. |
 
 Animations and sounds are bundled for offline use. Update checks contact GitHub. The updater verifies the downloaded archive against the SHA-256 digest from the release. For manual downloads, see [SHA256SUMS](https://github.com/DivXPro/PetCursor/releases/latest/download/SHA256SUMS).
 
@@ -69,6 +77,8 @@ bash Windows/build.sh
 The [release workflow](.github/workflows/release.yml) builds both packages when a tag such as `v1.0.0` matches the version in [VERSION](VERSION).
 
 ## Credits
+
+The pet selection was inspired by [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor). The new pets use the existing animation rigs.
 
 Cat animations and sound effects come from [Cat cursor](https://cat-cursor-xi.vercel.app/) by [@bitan_builds](https://x.com/bitan_builds). Rights to those assets remain with their creator.
 

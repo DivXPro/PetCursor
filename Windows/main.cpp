@@ -1,4 +1,14 @@
 #include "headers.h"
+#include "../Sources/PetArt/include/PetArt.h"
+
+const bool chinese=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_CHINESE;
+const wchar_t* ui(const wchar_t* zh,const wchar_t* en){return chinese?zh:en;}
+const wchar_t* pets[]={
+    ui(L"黑猫",L"Black Cat"),ui(L"橘猫",L"Tabby"),ui(L"奶牛猫",L"Tuxedo"),
+    ui(L"三花猫",L"Calico"),ui(L"暹罗猫",L"Siamese"),ui(L"灰虎斑",L"Smoke"),
+    ui(L"赤狐",L"Fox"),ui(L"白兔",L"Bunny"),ui(L"棕熊",L"Bear"),
+    ui(L"小狗",L"Puppy"),ui(L"圣诞猫",L"Santa Cat"),ui(L"青蛙",L"Frog")
+};
 #include "morph.h"
 #include <mmsystem.h>
 #include "sounds.inc"
@@ -6,13 +16,13 @@
 constexpr double pi=3.14159265359;
 constexpr int W=384,H=320;
 constexpr wchar_t runKey[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const wchar_t* labels[]={L"待机",L"行走",L"奔跑",L"坐下",L"加载",L"趴下",L"睡觉",L"醒来",L"左爪",L"右爪",L"双爪",L"转圈摔倒",L"呼噜转身",L"伸展",L"喵叫",L"翻滚"};
+const wchar_t* labels[]={ui(L"待机",L"Idle"),ui(L"行走",L"Walk"),ui(L"奔跑",L"Run"),ui(L"坐下",L"Sit"),ui(L"加载",L"Loading"),ui(L"趴下",L"Lie"),ui(L"睡觉",L"Sleep"),ui(L"醒来",L"Wake"),ui(L"左爪",L"Left"),ui(L"右爪",L"Right"),ui(L"双爪",L"Both"),ui(L"转圈摔倒",L"Spin"),ui(L"呼噜转身",L"Purr"),ui(L"伸展",L"Stretch"),ui(L"喵叫",L"Meow"),ui(L"翻滚",L"Roll")};
 struct Clip {unsigned count;float duration;};
 struct Atlas {
     HANDLE file=INVALID_HANDLE_VALUE,map=nullptr;
     const BYTE* bytes=nullptr;
     Clip clips[16];
-    unsigned offsets[7137],base[16];
+    unsigned offsets[10705],base[16];
     struct Entry {int id=-1; Bitmap* image=nullptr; IStream* stream=nullptr;
         void clear(){delete image;image=nullptr;if(stream)stream->Release();stream=nullptr;id=-1;}
     } cache[128];
@@ -24,7 +34,7 @@ struct Atlas {
         map=CreateFileMappingW(file,nullptr,PAGE_READONLY,0,0,nullptr);
         if(!map)return false;
         bytes=(const BYTE*)MapViewOfFile(map,FILE_MAP_READ,0,0,0);
-        if(!bytes||memcmp(bytes,"PET1",4))return false;
+        if(!bytes||memcmp(bytes,"PET2",4))return false;
         memcpy(clips,bytes+4,sizeof clips);
         memcpy(offsets,bytes+132,sizeof offsets);
         unsigned n=0;
@@ -33,8 +43,8 @@ struct Atlas {
             if(!c.count||c.count>64||!(c.duration>0&&c.duration<10))return false;
             base[i]=n;n+=8*c.count;
         }
-        if(n!=3568||offsets[7136]!=size)return false;
-        for(int i=0;i<7136;i++)if(offsets[i]>=offsets[i+1])return false;
+        if(n!=3568||offsets[10704]!=size)return false;
+        for(int i=0;i<10704;i++)if(offsets[i]>=offsets[i+1])return false;
         return true;
     }
     Bitmap* get(int coat,int clip,int dir,int frame){
@@ -64,6 +74,34 @@ UINT taskbar;
 wchar_t exe[MAX_PATH],quoted[MAX_PATH+4];
 bool enabled=false,changed=false,paused=false;
 int coat=0,selected=1,direction=6;
+
+void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h){
+    if(coat<2){
+        if(auto img=atlas.get(coat,clip,dir,index))g.DrawImage(img,x,y,w,h);
+        return;
+    }
+    int id=7136+atlas.base[clip]+dir*atlas.clips[clip].count+index%atlas.clips[clip].count;
+    PetMark marks[128];
+    int n=petMarks(coat,dir,clip==6,atlas.bytes+atlas.offsets[id],atlas.offsets[id+1]-atlas.offsets[id],marks,128);
+    auto state=g.Save();
+    g.TranslateTransform(x+w*.5f,y+h*128.f/168);
+    g.ScaleTransform(w/192.f,h/168.f);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    for(int outline=1;outline>=0;outline--)for(int i=0;i<n;i++){
+        auto m=marks[i];
+        Color color(0xff000000u|(outline?0xffffff:m.rgb));
+        float r=m.radius+2*outline;
+        if(m.a.x==m.b.x&&m.a.y==m.b.y){
+            SolidBrush brush(color);
+            g.FillEllipse(&brush,m.a.x-r,m.a.y-r,2*r,2*r);
+        }else{
+            Pen pen(color,2*r);
+            pen.SetLineCap(LineCapRound,LineCapRound,DashCapRound);
+            g.DrawLine(&pen,m.a.x,m.a.y,m.b.x,m.b.y);
+        }
+    }
+    g.Restore(state);
+}
 double clockTime=0,rate=1;
 double now(){return GetTickCount64()/1000.;}
 
@@ -252,13 +290,13 @@ struct Surface {
         double time=now();
         motion.step(p,time);
         POINT pos={p.x-W/2,p.y-H/2},src={};
-        auto img=atlas.get(coat,motion.clip,motion.dir,motion.index);
+
 
         {
             Bitmap frame(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)bits);
             Graphics g(&frame);g.Clear(Color(0,0,0,0));
             pointer(g,pos,time);
-            if(img)g.DrawImage(img,int(lround(motion.x))-pos.x-96,int(lround(motion.y))-pos.y-128,192,168);
+            drawPet(g,motion.clip,motion.dir,motion.index,int(lround(motion.x))-pos.x-96,int(lround(motion.y))-pos.y-128,192,168);
         }
 
         SIZE size={W,H};
@@ -279,7 +317,7 @@ void changeStartup(){
     if(RegCreateKeyExW(HKEY_CURRENT_USER,runKey,0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)!=ERROR_SUCCESS)return;
     auto error=startup()?RegDeleteValueW(key,L"PetCursor"):RegSetValueExW(key,L"PetCursor",0,REG_SZ,(BYTE*)quoted,(wcslen(quoted)+1)*sizeof(wchar_t));
     RegCloseKey(key);
-    if(error)MessageBoxW(nullptr,L"无法更改登录启动项",L"PetCursor",MB_OK);
+    if(error)MessageBoxW(nullptr,ui(L"无法更改登录启动项",L"Could not change Launch at Login"),L"PetCursor",MB_OK);
 }
 void enable(bool on){
     if(on==enabled)return;
@@ -287,21 +325,34 @@ void enable(bool on){
     if(on){motion.last=0;surface.draw();ShowWindow(overlay,SW_SHOWNOACTIVATE);changed=installCursors();surface.draw();}
     else {audio::stop();if(changed)restore();changed=false;ShowWindow(overlay,SW_HIDE);}
 }
+HMENU petMenu(){
+    HMENU m=CreatePopupMenu();
+    for(int i=0;i<12;i++)AppendMenuW(m,MF_STRING|(i==coat?MF_CHECKED:0),100+i,pets[i]);
+    return m;
+}
+void choosePet(int result){
+    if(result<100||result>=112)return;
+    coat=result-100;
+    RegSetKeyValueW(HKEY_CURRENT_USER,audio::key,L"Pet",REG_DWORD,&coat,sizeof coat);
+    InvalidateRect(preview,nullptr,FALSE);
+}
 void menu(){
     HMENU m=CreatePopupMenu();
-    AppendMenuW(m,MF_STRING,1,enabled?L"还原系统光标":L"开启猫咪效果");
-    AppendMenuW(m,MF_STRING,2,L"打开预览");
-    AppendMenuW(m,MF_STRING|(audio::audible?MF_CHECKED:0),5,L"猫咪音效");
-    AppendMenuW(m,MF_STRING|(startup()?MF_CHECKED:0),3,L"开机自启动");
-    AppendMenuW(m,MF_STRING|(updates::worker?MF_GRAYED:0),6,updates::worker?L"正在检查更新…":L"检查更新…");
-    AppendMenuW(m,MF_STRING|(updates::automatic?MF_CHECKED:0),7,L"自动更新");
+    AppendMenuW(m,MF_STRING,1,enabled?ui(L"还原系统光标",L"Restore System Cursor"):ui(L"开启宠物效果",L"Enable Pet Effects"));
+    AppendMenuW(m,MF_POPUP,(UINT_PTR)petMenu(),ui(L"选择宠物",L"Choose Pet"));
+    AppendMenuW(m,MF_STRING,2,ui(L"打开预览",L"Open Preview"));
+    AppendMenuW(m,MF_STRING|(audio::audible?MF_CHECKED:0),5,ui(L"宠物音效",L"Pet Sounds"));
+    AppendMenuW(m,MF_STRING|(startup()?MF_CHECKED:0),3,ui(L"开机自启动",L"Launch at Login"));
+    AppendMenuW(m,MF_STRING|(updates::worker?MF_GRAYED:0),6,updates::worker?ui(L"正在检查更新…",L"Checking for Updates…"):ui(L"检查更新…",L"Check for Updates…"));
+    AppendMenuW(m,MF_STRING|(updates::automatic?MF_CHECKED:0),7,ui(L"自动更新",L"Automatic Updates"));
     AppendMenuW(m,MF_SEPARATOR,0,nullptr);
-    AppendMenuW(m,MF_STRING,4,L"退出 PetCursor");
+    AppendMenuW(m,MF_STRING,4,ui(L"退出 PetCursor",L"Quit PetCursor"));
     POINT p;GetCursorPos(&p);SetForegroundWindow(overlay);
     audio::menuOpen=true;
     int result=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,overlay,nullptr);
     DestroyMenu(m);
     audio::menuOpen=false;
+    choosePet(result);
     if(result==5)audio::toggle();
     if(result==6)updates::check(true);
     if(result==7)updates::toggle();
@@ -326,24 +377,24 @@ void paint(HWND h){
             g.DrawString(text,-1,&font,RectF(x,y,w,40),&format,&ink);
         };
         g.DrawString(L"PetCursor",-1,&title,PointF(30,27),&ink);
-        button(555,22,130,audio::audible?L"音效已开启":L"音效已关闭",audio::audible);
-        button(700,22,100,L"黑猫",!coat);button(810,22,100,L"橘猫",coat);
+        button(555,22,130,audio::audible?ui(L"音效已开启",L"Sound On"):ui(L"音效已关闭",L"Sound Off"),audio::audible);
+        button(700,22,210,pets[coat],true);
         g.FillEllipse(&white,75,354,342,118);
         auto c=atlas.clips[selected];
         int index=int(clockTime*c.count/c.duration)%c.count;
-        if(auto img=atlas.get(coat,selected,direction,index))g.DrawImage(img,6,93,480,420);
+        drawPet(g,selected,direction,index,6,93,480,420);
         for(int i=0;i<16;i++)button(480+i%4*114,105+i/4*53,106,labels[i],selected==i);
-        button(480,340,94,L"上一帧",false);button(587,340,94,paused?L"播放":L"暂停",paused);
-        button(694,340,94,L"下一帧",false);
+        button(480,340,94,ui(L"上一帧",L"Previous"),false);button(587,340,94,paused?ui(L"播放",L"Play"):ui(L"暂停",L"Pause"),paused);
+        button(694,340,94,ui(L"下一帧",L"Next"),false);
         wchar_t text[32];swprintf(text,32,L"%d / %u",index+1,c.count);
         g.DrawString(text,-1,&font,RectF(800,340,100,40),&format,&ink);
-        const wchar_t* dirs[]={L"下",L"右下",L"右",L"右上",L"上",L"左上",L"左",L"左下"};
+        const wchar_t* dirs[]={ui(L"下",L"S"),ui(L"右下",L"SE"),ui(L"右",L"E"),ui(L"右上",L"NE"),ui(L"上",L"N"),ui(L"左上",L"NW"),ui(L"左",L"W"),ui(L"左下",L"SW")};
         for(int i=0;i<8;i++)button(480+i%4*72,413+i/4*48,66,dirs[i],direction==i);
         button(790,413,115,rate==1?L"1 ×":rate==.5?L"0.5 ×":L"0.25 ×",false);
-        button(790,461,115,enabled?L"还原光标":L"开启猫咪",enabled);
+        button(790,461,115,enabled?ui(L"还原光标",L"Restore"):ui(L"开启宠物",L"Enable Pet"),enabled);
         for(int i=0;i<12;i++){
             int j=i*(c.count-1)/11;
-            if(auto img=atlas.get(coat,selected,direction,j))g.DrawImage(img,80*i-19,510,118,103);
+            drawPet(g,selected,direction,j,80*i-19,510,118,103);
         }
     }
     {Graphics screen(target);screen.DrawImage(&canvas,0,0,960,620);}
@@ -352,7 +403,12 @@ void paint(HWND h){
 void choose(int x,int y){
     auto hit=[&](int a,int b,int w){return x>=a&&x<a+w&&y>=b&&y<b+40;};
     if(hit(555,22,130))audio::toggle();
-    for(int i=0;i<2;i++)if(hit(700+i*110,22,100))coat=i;
+    if(hit(700,22,210)){
+        POINT p;GetCursorPos(&p);
+        HMENU m=petMenu();
+        choosePet(TrackPopupMenu(m,TPM_RETURNCMD,p.x,p.y,0,preview,nullptr));
+        DestroyMenu(m);
+    }
     for(int i=0;i<16;i++)if(hit(480+i%4*114,105+i/4*53,106)){selected=i;clockTime=0;paused=false;audio::clip(i);}
     for(int i=0;i<8;i++)if(hit(480+i%4*72,413+i/4*48,66))direction=i;
     if(hit(790,413,115))rate=rate==1?.5:rate==.5?.25:1;
@@ -394,12 +450,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     if(!wcsncmp(args,L"--restore ",10))return monitor(wcstoul(args+10,nullptr,10));
     HANDLE mutex=CreateMutexW(nullptr,FALSE,L"Local\\PetCursorDesktopV1");
     if(!mutex||GetLastError()==ERROR_ALREADY_EXISTS)return 0;
+    DWORD pet=0,lengthPet=sizeof pet;
+    if(RegGetValueW(HKEY_CURRENT_USER,audio::key,L"Pet",RRF_RT_REG_DWORD,nullptr,&pet,&lengthPet)==ERROR_SUCCESS&&pet<12)coat=pet;
     audio::load();updates::init();
     SetProcessDPIAware();
     if(GetModuleFileNameW(nullptr,exe,MAX_PATH)>=MAX_PATH)return 1;
     swprintf(quoted,MAX_PATH+4,L"\"%ls\"",exe);
     wchar_t path[MAX_PATH+24];wcscpy(path,exe);wcscpy(wcsrchr(path,L'\\')+1,L"PetCursor.dat");
-    if(!atlas.open(path)){MessageBoxW(nullptr,L"请将 PetCursor.exe 和 PetCursor.dat 解压到同一目录。",L"PetCursor",MB_OK);return 1;}
+    if(!atlas.open(path)){MessageBoxW(nullptr,ui(L"请将 PetCursor.exe 和 PetCursor.dat 解压到同一目录。",L"Extract PetCursor.exe and PetCursor.dat into the same folder."),L"PetCursor",MB_OK);return 1;}
     GdiplusStartupInput input;ULONG_PTR token;
     if(GdiplusStartup(&token,&input,nullptr)!=Ok||!surface.init())return 1;
     WNDCLASSW cls={};cls.lpfnWndProc=proc;cls.hInstance=instance;cls.lpszClassName=L"PetCursor";
@@ -411,7 +469,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
         cls.lpszClassName,L"",WS_POPUP,0,0,W,H,nullptr,nullptr,instance,nullptr);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
     RECT rect={0,0,960,620};AdjustWindowRect(&rect,style,FALSE);
-    preview=CreateWindowW(cls.lpszClassName,L"PetCursor · 动作预览",style,CW_USEDEFAULT,CW_USEDEFAULT,
+    preview=CreateWindowW(cls.lpszClassName,ui(L"PetCursor · 动作预览",L"PetCursor · Preview"),style,CW_USEDEFAULT,CW_USEDEFAULT,
         rect.right-rect.left,rect.bottom-rect.top,nullptr,nullptr,instance,nullptr);
     if(!overlay||!preview)return 1;
     taskbar=RegisterWindowMessageW(L"TaskbarCreated");
