@@ -3,6 +3,7 @@ import Metal
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let supportsMetal = MTLCreateSystemDefaultDevice() != nil
     private var window: NSWindow?
     private let statusMenu = NSMenu(title: "PetCursor")
     private var pendingMenu: Timer?
@@ -21,6 +22,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMenu()
         configureStatusItem()
+        guard supportsMetal else {
+            effectItem.title = localized("宠物效果需要 Metal 支持", "Pet Effects Require Metal")
+            effectItem.action = nil
+            return
+        }
         let center = NSWorkspace.shared.notificationCenter
         for (pause, resume) in Self.suspensions {
             center.addObserver(self, selector: #selector(workspaceChanged(_:)), name: pause, object: nil)
@@ -146,6 +152,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showPreview() {
+        guard supportsMetal else {
+            let alert = NSAlert()
+            alert.messageText = localized("预览需要 Metal 支持", "Preview Requires Metal")
+            alert.runModal()
+            return
+        }
         let window = self.window ?? makePreview()
         self.window = window
         if window.isMiniaturized { window.deminiaturize(nil) }

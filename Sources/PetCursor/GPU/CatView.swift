@@ -13,7 +13,7 @@ final class CatView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        metal.device = Renderer.shared.device; metal.pixelFormat = .bgra8Unorm; metal.isOpaque = false; metal.framebufferOnly = true
+        metal.device = MTLCreateSystemDefaultDevice(); metal.pixelFormat = .bgra8Unorm; metal.isOpaque = false; metal.framebufferOnly = true
         metal.maximumDrawableCount = 3; metal.allowsNextDrawableTimeout = true
         metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         stickerShadow.fillColor = NSColor(white: 0, alpha: 0.13).cgColor
