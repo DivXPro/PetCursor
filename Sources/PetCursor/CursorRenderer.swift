@@ -102,11 +102,12 @@ struct DotStyle: Equatable {
 }
 
 struct CursorFrame: Equatable {
-    private let style = DotStyle.current
+    private let style: DotStyle
     let point: CGPoint
     let shape: CursorShape
 
-    init(point: CGPoint, shape: CursorShape) {
+    init(point: CGPoint, shape: CursorShape, style: DotStyle = .current) {
+        self.style = style
         self.point = point
         self.shape = shape
     }

@@ -15,8 +15,8 @@ enum Effects {
         switch a.act {
         case .leftPaw, .rightPaw, .bothPaws:
             let k = (t - 0.09) / 0.3
-            guard k > 0, k < 1 else { break }
-            let p = CGPoint(x: CGFloat(f.paw.x), y: CGFloat(f.paw.y)), dir = CGFloat(a.heading)
+            guard k > 0, k < 1, let paw = f.contact(a.act) else { break }
+            let p = CGPoint(x: CGFloat(paw.x), y: CGFloat(paw.y)), dir = CGFloat(a.heading)
             let base = atan2(sin(dir) * 0.42, cos(dir))
             for i in -2...2 {
                 let g = base + CGFloat(i) * 0.5, r0 = 9 + 7 * k, r1 = r0 + 7 * (1 - k * 0.6)

@@ -17,14 +17,17 @@ private final class OverlayView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(_ frame: SpriteFrame?, at point: CGPoint, cursor: CursorFrame?, live: Animator) {
+    func update(_ frame: SpriteFrame?, at point: CGPoint, target: CGPoint, cursor: CursorFrame?, live: Animator) {
         if cursor != cursorFrame { needsDisplay = true }
         cursorFrame = cursor
         pet.isHidden = frame == nil
         guard let frame, let window else { return }
         let anchor = SpriteRenderer.anchor
-        pet.setFrameOrigin(CGPoint(x: point.x - window.frame.minX - anchor.x,
-                                   y: point.y - window.frame.minY - anchor.y))
+        defer {
+            let pos = SpriteRenderer.position(point, target: target, contact: frame.isOverride ? nil : pet.contact, time: live.t)
+            pet.setFrameOrigin(CGPoint(x: pos.x - window.frame.minX - anchor.x,
+                                       y: pos.y - window.frame.minY - anchor.y))
+        }
         let a = frame.isOverride ? frame.preview.animator(heading: live.heading) : live
         let coat = frame.preview.coat
         if !frame.isOverride, a.act == .sit || a.act == .sleep || a.act == .idle,
@@ -206,10 +209,10 @@ final class DesktopFollower {
             }
         }
         let replacement = visible ? cursorFrame : nil
-        overlay.update(sprite, at: live.pos, cursor: replacement, live: live.anim)
+        overlay.update(sprite, at: live.pos, target: point, cursor: replacement, live: live.anim)
         panel.displayIfNeeded()
         if replacement != nil && cursor?.hide() != true {
-            overlay.update(sprite, at: live.pos, cursor: nil, live: live.anim)
+            overlay.update(sprite, at: live.pos, target: point, cursor: nil, live: live.anim)
             panel.displayIfNeeded()
         }
     }

@@ -26,8 +26,19 @@ enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow
 struct RigFrame {
     var prims: [Prim] = []
     var u = Uniforms()
-    var head = V2(), earTop = V2(), paw = V2()
+    var head = V2(), earTop = V2()
     var bones: [[V2]] = []
+
+    // The first two chains are the forelegs. The rendered paw spans ankle to toe.
+    func contact(_ act: Act) -> V2? {
+        func center(_ i: Int) -> V2 { (bones[i][2] + bones[i][3]) * 0.5 }
+        switch act {
+        case .leftPaw: return center(0)
+        case .rightPaw: return center(1)
+        case .bothPaws: return (center(0) + center(1)) * 0.5
+        default: return nil
+        }
+    }
 }
 
 func projectGround(_ x: Float, _ y: Float) -> V2 { V2(x, y * camS) }
@@ -189,8 +200,6 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     out.head = V2(hc.x, hc.y)
     let e1 = flat(H(-4, 13, 38)), e2 = flat(H(-4, -13, 38))
     out.earTop = V2(hc.x, max(e1.y, e2.y))
-    let lead = clamp01((pose.fr.x - pose.fl.x) / 12 + 0.5)
-    out.paw = flat(simd_mix(pose.fl, pose.fr, V3(repeating: lead)) + V3(5, 0, -4))
     out.bones.append(tailBones)
     out.bones.append([flat(pose.hip), flat(simd_mix(pose.hip, pose.chest, V3(repeating: 0.5))), flat(pose.chest), flat(neckEnd), flat(pose.head)])
     out.bones.append([flat(pose.head), flat(H(-2, 9, 14)), flat(H(-4, 13, 36))]); out.bones.append([flat(pose.head), flat(H(-2, -9, 14)), flat(H(-4, -13, 36))])

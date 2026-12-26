@@ -8,6 +8,7 @@ private final class FXLayer: CALayer {
 
 final class CatView: NSView {
     private let metal = CAMetalLayer(), sticker = CALayer(), stickerShadow = CAShapeLayer(), fx = FXLayer()
+    private(set) var contact: V2?
     private var fxShown = false
 
     override init(frame: NSRect) {
@@ -35,6 +36,7 @@ final class CatView: NSView {
         arrange()
         let f = buildRig(a.pose, style: s, heading: a.heading + a.spin, eyes: a.eyes, spinner: a.act == .loading ? frac(a.time * 1.1) : -1, time: a.time, wind: a.wind)
         let pic = s.animal == .picture
+        contact = pic ? nil : f.contact(a.act)
         metal.isHidden = pic; sticker.isHidden = !pic; stickerShadow.isHidden = !pic
         if pic { drawSticker(a, s) } else { Renderer.shared.draw(f, in: metal) }
         let want = Effects.active(a) || (bones && !pic)

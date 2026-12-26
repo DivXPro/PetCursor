@@ -286,6 +286,31 @@ if CommandLine.arguments.contains("--smoke-check") {
             precondition(f.prims.count > 0 && f.prims.allSatisfy { $0.a.x.isFinite && $0.b.y.isFinite })
         }
     }
+    for act in [Act.leftPaw, .rightPaw, .bothPaws] {
+        for direction in 0..<8 {
+            let a = Animator()
+            a.heading = Float(direction) * .pi / 4
+            a.play(act)
+            for tick in 1...16 {
+                a.step(1.0 / 60)
+                guard tick >= 10 else { continue }
+                let rig = buildRig(a.pose, style: Style.builtins[0], heading: a.heading + a.spin,
+                                   eyes: a.eyes, spinner: -1, time: a.time)
+                let paws = rig.prims.filter { $0.info.x == Part.paw.rawValue }
+                func mid(_ i: Int) -> V2 {
+                    let p = (paws[i].a + paws[i].b) * 0.5
+                    return V2(p.x, p.y)
+                }
+                let center = act == .bothPaws ? (mid(0) + mid(1)) * 0.5 : mid(act == .leftPaw ? 0 : 1)
+                let pos = SpriteRenderer.position(CGPoint(x: 64, y: 161), target: point,
+                                                  contact: rig.contact(act), time: a.t)
+                let x = pos.x - SpriteRenderer.anchor.x + CGFloat(center.x) * SpriteRenderer.size.width / CGFloat(canvasW)
+                let y = pos.y - SpriteRenderer.anchor.y + CGFloat(center.y) * SpriteRenderer.size.height / CGFloat(canvasH)
+                precondition(hypot(x - point.x, y - point.y) < 0.01, "Paw missed pointer")
+            }
+        }
+    }
+    print("168 paw contact checks passed")
     guard MTLCreateSystemDefaultDevice() != nil else {
         print("Rig checks passed, Metal device unavailable")
         exit(0)
@@ -299,14 +324,20 @@ if CommandLine.arguments.contains("--smoke-check") {
         let context = graphics.cgContext
         context.clear(bounds)
         cursor?.draw(in: context)
-        context.draw(image, in: CGRect(origin: CGPoint(x: follower.pos.x - SpriteRenderer.anchor.x,
-                                                      y: follower.pos.y - SpriteRenderer.anchor.y), size: SpriteRenderer.size))
+        let pos = SpriteRenderer.position(follower.pos, target: point, contact: frame.contact(a.act), time: a.t)
+        context.draw(image, in: CGRect(origin: CGPoint(x: pos.x - SpriteRenderer.anchor.x,
+                                                      y: pos.y - SpriteRenderer.anchor.y), size: SpriteRenderer.size))
         precondition(bitmap.colorAt(x: 65, y: 120)!.alphaComponent == 0, "Opaque Metal background")
         var alpha = 0.0
         for y in 115...140 { for x in 115...140 { alpha += bitmap.colorAt(x: x, y: y)!.alphaComponent } }
         return alpha
     }
-    func visibleArea() -> Double { coverage(CursorFrame(point: point, shape: .dot)) - coverage(nil) }
+    func visibleArea() -> [Double] {
+        let base = coverage(nil)
+        return [4, 10, 24].map { diameter in
+            coverage(CursorFrame(point: point, shape: .dot, style: DotStyle(diameter: diameter))) - base
+        }
+    }
     let before = visibleArea()
     sample.leftClicks = 1
     follower.step(1.0 / 60, sample)
@@ -317,7 +348,10 @@ if CommandLine.arguments.contains("--smoke-check") {
     let after = visibleArea()
     print("Metal cursor areas", before, pressed, after)
     fflush(stdout)
-    precondition(before > 5 && pressed < before * 0.75 && after > before * 0.85)
+    for i in before.indices {
+        precondition(before[i] > 5 && pressed[i] < before[i] && after[i] > before[i] * 0.85)
+    }
+    precondition(pressed[1] < before[1] * 0.75)
 } else {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
