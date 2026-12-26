@@ -1,13 +1,20 @@
 set -eu
 version=$(cat VERSION)
-app=.build/PetCursor.app
-dest="$app"
+# Build each slice separately so SwiftPM keeps its normal resource bundle layout.
+for arch in arm64 x86_64; do
+    swift build -c release --arch "$arch"
+done
+arm=$(swift build -c release --arch arm64 --show-bin-path)
+intel=$(swift build -c release --arch x86_64 --show-bin-path)
+dest=.build/PetCursor.app
 stage=$(mktemp -d .build/package.XXXXXX)
 app="$stage/PetCursor.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Artwork/Cat.icns "$app/Contents/Resources/Cat.icns"
-cp .build/release/PetCursor "$app/Contents/MacOS/PetCursor"
-ditto .build/release/PetCursor_PetCursor.bundle "$app/Contents/Resources/PetCursor_PetCursor.bundle"
+exe="$app/Contents/MacOS/PetCursor"
+lipo -create "$arm/PetCursor" "$intel/PetCursor" -output "$exe"
+lipo -verify_arch arm64 x86_64 "$exe"
+ditto "$arm/PetCursor_PetCursor.bundle" "$app/Contents/Resources/PetCursor_PetCursor.bundle"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -25,7 +32,7 @@ PLIST
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 plutil -insert CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --all-architectures --strict "$app"
 
 ditto -c -k --keepParent "$app" "$stage/PetCursor-macOS.zip"
 if [ -e "$dest" ]; then mv "$dest" "$stage/previous.app"; fi

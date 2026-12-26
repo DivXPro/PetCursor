@@ -11,16 +11,30 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: swift test && swift build -c release
+      - run: swift test
       - run: bash scripts/package-mac.sh
       - run: |
-          mv .build/release/PetCursor_PetCursor.bundle "$RUNNER_TEMP/compile-resources.bundle"
-          .build/PetCursor.app/Contents/MacOS/PetCursor --smoke-check
+          for arch in arm64 x86_64; do
+            bin=$(swift build -c release --arch "$arch" --show-bin-path)
+            mv "$bin/PetCursor_PetCursor.bundle" "$RUNNER_TEMP/$arch.bundle"
+          done
+          arch -arm64 .build/PetCursor.app/Contents/MacOS/PetCursor --smoke-check
       - uses: actions/upload-artifact@v4
         with:
           name: mac
           path: .build/PetCursor-macOS.zip
           if-no-files-found: error
+  intel:
+    needs: mac
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+      - run: |
+          ditto -x -k PetCursor-macOS.zip .
+          codesign --verify --all-architectures --strict PetCursor.app
+          arch -x86_64 PetCursor.app/Contents/MacOS/PetCursor --smoke-check
   windows:
     runs-on: ubuntu-24.04
     steps:
@@ -39,7 +53,7 @@ jobs:
           if-no-files-found: error
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, windows]
+    needs: [mac, intel, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

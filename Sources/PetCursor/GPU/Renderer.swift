@@ -266,10 +266,16 @@ final class Renderer {
         let w = Int(crop.width * scale), h = Int(crop.height * scale)
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
         td.usage = [.renderTarget, .shaderRead]
-        td.storageMode = device.hasUnifiedMemory ? .shared : .managed
+        // Intel integrated GPUs can share system memory but require managed textures.
+        td.storageMode = device.supportsFamily(.apple1) ? .shared : .managed
         guard let tex = device.makeTexture(descriptor: td), let cb = encode(f, to: tex, scale: Float(scale), offset: V2(Float(crop.minX), Float(crop.minY))) else { return nil }
-        if td.storageMode == .managed, let b = cb.makeBlitCommandEncoder() { b.synchronize(resource: tex); b.endEncoding() }
+        if td.storageMode == .managed {
+            guard let blit = cb.makeBlitCommandEncoder() else { return nil }
+            blit.synchronize(resource: tex)
+            blit.endEncoding()
+        }
         cb.commit(); cb.waitUntilCompleted()
+        guard cb.status == .completed else { return nil }
         var data = Data(count: w * h * 4)
         data.withUnsafeMutableBytes { tex.getBytes($0.baseAddress!, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0) }
         guard let p = CGDataProvider(data: data as CFData) else { return nil }

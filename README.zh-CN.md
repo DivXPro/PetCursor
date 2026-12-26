@@ -14,7 +14,7 @@
 
 | 平台 | 安装方法 | 图标位置 |
 | --- | --- | --- |
-| macOS 13 及以上 · Apple 芯片 | 解压后将 `PetCursor.app` 拖入「应用程序」，然后打开。 | 屏幕顶部菜单栏 |
+| macOS 13 及以上 · Intel 或 Apple 芯片 · 支持 Metal | 解压后将 `PetCursor.app` 拖入「应用程序」，然后打开。 | 屏幕顶部菜单栏 |
 | Windows · x64 | 完整解压文件夹，保留同一目录下的 `PetCursor.exe` 和 `PetCursor.dat`，双击运行 `PetCursor.exe`。 | 任务栏系统托盘，图标可能收在隐藏区域 |
 
 **启动后默认不弹窗。** 双击猫头图标可直接打开预览。单击打开菜单，选择「选择宠物」切换桌面宠物，或选择「打开预览」查看动作。关闭预览后，宠物继续跟随光标。系统显示语言为中文时，菜单使用简体中文，其他语言使用英文。
@@ -64,9 +64,10 @@
 
 ```sh
 swift test
-swift build -c release
 bash scripts/package-mac.sh
 ```
+
+macOS 安装包内的通用应用可在 Intel 和 Apple 芯片上原生运行，包含 x86_64 和 arm64 两种架构。
 
 **Windows x64** · 在 Linux 上使用 Python 3、FFmpeg 和 Zig 0.13.0 交叉编译
 

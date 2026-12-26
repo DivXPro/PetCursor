@@ -14,7 +14,7 @@
 
 | Platform | Installation | Where to find PetCursor |
 | --- | --- | --- |
-| macOS 13+ · Apple silicon | Unzip the download, move `PetCursor.app` to Applications, and open it. | Menu bar |
+| macOS 13+ · Intel or Apple silicon · Metal | Unzip the download, move `PetCursor.app` to Applications, and open it. | Menu bar |
 | Windows · x64 | Extract the entire folder. Keep `PetCursor.exe` and `PetCursor.dat` together, then run the executable. | System tray, possibly under hidden icons |
 
 **PetCursor starts without opening a window.** Double-click the cat icon to open the preview. Single-click for the menu and select **Choose Pet** to switch pets or **Open Preview** to explore the animations. Closing the preview keeps your pet on the desktop. Menus use Simplified Chinese when your system display language is Chinese and English otherwise.
@@ -64,9 +64,10 @@ Run these commands from the repository root.
 
 ```sh
 swift test
-swift build -c release
 bash scripts/package-mac.sh
 ```
+
+The macOS archive contains one universal app with native x86_64 and arm64 binaries.
 
 **Windows x64** · Cross-compile on Linux with Python 3, FFmpeg, and Zig 0.13.0
 
