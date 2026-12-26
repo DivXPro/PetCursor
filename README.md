@@ -22,6 +22,7 @@
 ## Try it
 
 - **Move, then reverse direction.** The cat changes speed and turns to catch up. Pause for a few seconds to see it settle down.
+- **Customize the dot.** Open Preview, click the color swatch, and drag the size slider. The sample shows the actual size. Changes are saved automatically. Reset restores the original black dot and size.
 - **Move from text to a link or window edge.** The dot stretches into an I-beam, hand, or resize arrow. Supported shapes morph directly into each other around the click point.
 - **Click once.** The paw reaches over the pointer. The overlay lets the click pass through to the app underneath.
 

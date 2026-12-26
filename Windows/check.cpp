@@ -3,7 +3,7 @@
 #include <cstdio>
 
 bool same(const cursor::Shape& a,const cursor::Shape& b){
-    if(a.radius!=b.radius||a.rim!=b.rim||a.rows.size()!=b.rows.size())return false;
+    if(a.dotWeight!=b.dotWeight||a.radius!=b.radius||a.rim!=b.rim||a.rows.size()!=b.rows.size())return false;
     for(size_t i=0;i<a.rows.size();i++){
         auto& x=a.rows[i];auto& y=b.rows[i];
         if(x.y!=y.y||x.spans.size()!=y.spans.size())return false;
@@ -13,6 +13,15 @@ bool same(const cursor::Shape& a,const cursor::Shape& b){
     return true;
 }
 int main(){
+    for(auto& glyph:cursor::glyphs){
+        for(float size:{4.f,10.f,24.f}){
+            auto& shape=glyph.shape;
+            assert(shape.styledRadius(size)==(glyph.id==32512?size/2:shape.radius));
+            auto half=cursor::blend(cursor::glyphs[0].shape,shape,.5f);
+            assert(half.dotWeight==(glyph.id==32512?1.f:.5f));
+            assert(std::abs(half.styledRadius(size)-(size/2+shape.styledRadius(size))/2)<.001f);
+        }
+    }
     int pairs=0;
     for(auto& a:cursor::glyphs)for(auto& b:cursor::glyphs){
         if(&a==&b)continue;

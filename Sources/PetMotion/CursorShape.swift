@@ -2,14 +2,21 @@ import CoreGraphics
 
 public final class CursorShape {
     public typealias Row = (y: CGFloat, spans: [ClosedRange<CGFloat>])
-    public static let dot = CursorShape(rows: [(0, [-0.01...0.01])], radius: 5, rim: 3)
+    public static let dot = CursorShape(rows: [(0, [-0.01...0.01])], radius: 5, rim: 3, dotWeight: 1)
 
     private let rows: [Row]
     public let radius: CGFloat
     public let rim: CGFloat
+    public let dotWeight: CGFloat
+
+    public func styledRadius(diameter: CGFloat) -> CGFloat {
+        radius + dotWeight * (diameter / 2 - Self.dot.radius)
+    }
+
     public let path: CGPath
 
-    public init(rows: [Row], radius: CGFloat, rim: CGFloat) {
+    public init(rows: [Row], radius: CGFloat, rim: CGFloat, dotWeight: CGFloat = 0) {
+        self.dotWeight = dotWeight
         precondition(!rows.isEmpty && rows.allSatisfy { !$0.spans.isEmpty })
         self.rows = rows
         self.radius = radius
@@ -47,7 +54,8 @@ public final class CursorShape {
         }
         let thickness = mix(radius, target.radius)
         let rounding = 0.45 + 0.75 * 4 * t * (1 - t)
-        return CursorShape(rows: result, radius: max(thickness, rounding), rim: mix(rim, target.rim))
+        return CursorShape(rows: result, radius: max(thickness, rounding), rim: mix(rim, target.rim),
+                           dotWeight: mix(dotWeight, target.dotWeight))
     }
 }
 

@@ -8,13 +8,16 @@ struct Span {float left,right,y;};
 struct Row {float y;std::vector<Span> spans;};
 struct Shape {
     std::vector<Row> rows;
-    float radius=.45f,rim=2;
+    float radius=.45f,rim=2,dotWeight=0;
+    float styledRadius(float diameter) const {
+        return radius+dotWeight*(diameter*.5f-5);
+    }
 };
 struct Glyph {
     unsigned id;
     Shape shape;
     Glyph(unsigned type,std::initializer_list<Span> lines):id(type){
-        if(type==32512){shape.radius=5;shape.rim=3;}
+        if(type==32512){shape.dotWeight=1;shape.radius=5;shape.rim=3;}
         for(auto line:lines){
             if(shape.rows.empty()||shape.rows.back().y!=line.y)shape.rows.push_back({line.y,{}});
             shape.rows.back().spans.push_back(line);
@@ -29,6 +32,7 @@ inline Shape blend(const Shape& a,const Shape& b,float t){
     Shape result;
     result.radius=std::max(mix(a.radius,b.radius),.45f+3*t*(1-t));
     result.rim=mix(a.rim,b.rim);
+    result.dotWeight=mix(a.dotWeight,b.dotWeight);
     auto count=std::max(a.rows.size(),b.rows.size());
     result.rows.reserve(count);
     for(size_t i=0;i<count;i++){

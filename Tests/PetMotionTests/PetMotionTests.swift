@@ -29,6 +29,17 @@ final class PetMotionTests: XCTestCase {
     private let vertical = CursorShape(rows: [(8, [-3.0...3.0]), (0, [-1.0...1.0]), (-8, [-3.0...3.0])],
                                        radius: 0.45, rim: 2)
 
+    func testDotStyleFollowsMorphWithoutResizingOtherCursors() {
+        let dot = CursorShape.dot
+        let half = dot.interpolated(to: vertical, progress: 0.5)
+        XCTAssertEqual(half.dotWeight, 0.5)
+        for diameter: CGFloat in [4, 10, 24] {
+            XCTAssertEqual(dot.styledRadius(diameter: diameter), diameter / 2)
+            XCTAssertEqual(vertical.styledRadius(diameter: diameter), vertical.radius)
+            XCTAssertEqual(half.styledRadius(diameter: diameter), (diameter / 2 + vertical.radius) / 2, accuracy: 0.001)
+        }
+    }
+
     func testCursorMorphsDirectlyBetweenShapes() {
         var cursor = CursorTransition()
         XCTAssertTrue(cursor.advance(to: vertical, time: 0, reduceMotion: false) === vertical)

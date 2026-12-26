@@ -1,4 +1,5 @@
 import AppKit
+import PetMotion
 
 enum PreviewStyle {
     static let background = NSColor(white: 0.918, alpha: 1)
@@ -81,6 +82,10 @@ final class PreviewView: NSView {
     private let scroll = NSScrollView()
     private let toggle: NSButton
     private var tabs: [PreviewButton] = []
+    private let dotColor = NSColorWell(frame: .zero)
+    private let dotSize = NSSlider(value: Double(DotStyle.current.diameter), minValue: 4, maxValue: 24,
+                                   target: nil, action: nil)
+    private let resetDot = PreviewButton(localized("重置", "Reset")) {}
     private let coats = NSPopUpButton()
     private let sound = PreviewButton(localized("宠物音效", "Pet Sounds")) {}
     override var isFlipped: Bool { true }
@@ -103,6 +108,25 @@ final class PreviewView: NSView {
             tabs.append(tab)
             addSubview(tab)
         }
+        dotColor.colorWellStyle = .minimal
+        dotColor.color = DotStyle.current.color()
+        dotColor.toolTip = localized("圆点颜色", "Dot color")
+        dotSize.toolTip = localized("圆点直径", "Dot diameter")
+        dotSize.isContinuous = true
+        for control in [dotColor as NSControl, dotSize] {
+            control.setAccessibilityLabel(control.toolTip)
+            control.target = self
+            control.action = #selector(changeDot)
+            addSubview(control)
+        }
+        resetDot.toolTip = localized("重置圆点颜色和大小", "Reset dot color and size")
+        resetDot.onPress = { [weak self] in
+            guard let self else { return }
+            dotColor.color = .black
+            dotSize.doubleValue = 10
+            changeDot()
+        }
+        addSubview(resetDot)
         coats.addItems(withTitles: Coat.allCases.map(\.title))
         coats.target = self
         coats.action = #selector(choosePet)
@@ -122,6 +146,11 @@ final class PreviewView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    @objc private func changeDot() {
+        DotStyle.apply(dotColor.color, diameter: Int(dotSize.doubleValue.rounded()))
+        needsDisplay = true
+    }
 
     func syncSound() {
         sound.symbol = play.audible ? "speaker.wave.2.fill" : "speaker.slash.fill"
@@ -166,6 +195,10 @@ final class PreviewView: NSView {
         play.frame = CGRect(x: 0, y: 72, width: w, height: bounds.height - 72)
         scroll.frame = play.frame
         sheet.resize(width: scroll.contentSize.width, height: scroll.contentSize.height)
+        let start = dotStart
+        dotColor.frame = CGRect(x: start + 42, y: 21, width: 30, height: 30)
+        dotSize.frame = CGRect(x: start + 82, y: 24, width: 110, height: 24)
+        resetDot.frame = CGRect(x: start + 236, y: 20, width: 60, height: 32)
         toggle.frame = CGRect(x: w - 123, y: 24, width: 112, height: 26)
         coats.frame = CGRect(x: w - 251, y: 22, width: 125, height: 28)
         sound.frame = CGRect(x: w - 295, y: 16, width: 40, height: 40)
@@ -174,13 +207,21 @@ final class PreviewView: NSView {
         }
     }
 
+    private var dotStart: CGFloat { bounds.width >= 970 ? 195 : 16 }
+
     override func draw(_ dirtyRect: NSRect) {
         PreviewStyle.background.setFill()
         dirtyRect.fill()
-        if let url = Bundle.petResources.url(forResource: "Cat", withExtension: "png", subdirectory: "Sprites") {
-            NSImage(contentsOf: url)?.draw(in: CGRect(x: 20, y: 15, width: 41, height: 41))
+        if bounds.width >= 970 {
+            if let url = Bundle.petResources.url(forResource: "Cat", withExtension: "png", subdirectory: "Sprites") {
+                NSImage(contentsOf: url)?.draw(in: CGRect(x: 20, y: 15, width: 41, height: 41))
+            }
+            PreviewStyle.label("PetCursor", x: 118, y: 35, size: 21, bold: true, color: .black)
         }
-        PreviewStyle.label("PetCursor", x: 118, y: 35, size: 21, bold: true, color: .black)
+        PreviewStyle.label(localized("圆点", "Dot"), x: dotStart + 18, y: 36, size: 14, bold: true, color: PreviewStyle.ink)
+        if let context = NSGraphicsContext.current?.cgContext {
+            CursorFrame(point: CGPoint(x: dotStart + 214, y: 36), shape: .dot).draw(in: context)
+        }
     }
 
     func refresh(time: Double, enabled: Bool) {

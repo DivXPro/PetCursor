@@ -54,6 +54,7 @@ final class DesktopFollower {
     private var monitors: [Any] = []
     private var live = Follower()
     private var lastTick: Double?
+    private var retriedFront = false
     private var clicks = MouseSample()
     private var press: CGPoint?
     private var dragging = false
@@ -69,7 +70,8 @@ final class DesktopFollower {
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.overlayWindow)))
+        // Display utilities can put full-screen filters above the usual overlay level.
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.maximumWindow)))
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         panel.animationBehavior = .none
     }
@@ -119,6 +121,7 @@ final class DesktopFollower {
     func suspend() {
         cursor?.restore()
         if panel.isVisible { panel.orderOut(nil) }
+        retriedFront = false
         lastTick = nil
         clicks = MouseSample()
         renderer.reset()
@@ -181,14 +184,31 @@ final class DesktopFollower {
             panel.setFrameOrigin(frame.origin)
             overlay.needsDisplay = true
         }
-        overlay.update(sprite, at: live.pos, cursor: cursorFrame, live: live.anim)
-        if !panel.isVisible { panel.orderFrontRegardless() }
-        panel.displayIfNeeded()
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+            retriedFront = true
+        }
         guard panel.isVisible, panel.isOnActiveSpace else {
             suspend()
             return
         }
-        if cursorFrame != nil && cursor?.hide() != true {
+        // An ordered window can still be fully covered. Keep the system pointer
+        // available until AppKit confirms visibility, and retry ordering only once
+        // per occlusion so we don't compete with another app on every frame.
+        let visible = panel.occlusionState.contains(.visible)
+        if visible {
+            retriedFront = false
+        } else {
+            cursor?.restore()
+            if !retriedFront {
+                retriedFront = true
+                panel.orderFrontRegardless()
+            }
+        }
+        let replacement = visible ? cursorFrame : nil
+        overlay.update(sprite, at: live.pos, cursor: replacement, live: live.anim)
+        panel.displayIfNeeded()
+        if replacement != nil && cursor?.hide() != true {
             overlay.update(sprite, at: live.pos, cursor: nil, live: live.anim)
             panel.displayIfNeeded()
         }

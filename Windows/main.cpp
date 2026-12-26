@@ -11,6 +11,7 @@ const wchar_t* pets[]={
 };
 #include "morph.h"
 #include <mmsystem.h>
+#include <commdlg.h>
 #include "sounds.inc"
 
 constexpr double pi=3.14159265359;
@@ -186,6 +187,43 @@ bool installCursors(){
     return true;
 }
 Bitmap* cursorImages[cursorCount]={};
+namespace dotStyle {
+    DWORD diameter=10;
+    COLORREF color=0;
+    bool dragging=false;
+    void load(){
+        DWORD size=sizeof(DWORD),value;
+        if(!RegGetValueW(HKEY_CURRENT_USER,audio::key,L"DotDiameter",RRF_RT_REG_DWORD,nullptr,&value,&size))
+            diameter=std::clamp(value,4UL,24UL);
+        size=sizeof(DWORD);
+        if(!RegGetValueW(HKEY_CURRENT_USER,audio::key,L"DotColor",RRF_RT_REG_DWORD,nullptr,&value,&size))
+            color=value&0xffffff;
+    }
+    void update(bool save){
+        for(size_t i=0;i<cursorCount;i++)if(cursor::glyphs[i].id==32512){
+            delete cursorImages[i];
+            cursorImages[i]=nullptr;
+        }
+        InvalidateRect(preview,nullptr,FALSE);
+        if(save){
+            RegSetKeyValueW(HKEY_CURRENT_USER,audio::key,L"DotDiameter",REG_DWORD,&diameter,sizeof diameter);
+            RegSetKeyValueW(HKEY_CURRENT_USER,audio::key,L"DotColor",REG_DWORD,&color,sizeof color);
+        }
+    }
+    void drag(int x){
+        diameter=4+(std::clamp(x-302,0,120)+3)/6;
+        update(false);
+    }
+    void pick(){
+        static COLORREF custom[16]={};
+        CHOOSECOLORW dialog={sizeof(CHOOSECOLORW)};
+        dialog.hwndOwner=preview;
+        dialog.rgbResult=color;
+        dialog.lpCustColors=custom;
+        dialog.Flags=CC_RGBINIT|CC_FULLOPEN;
+        if(ChooseColorW(&dialog)){color=dialog.rgbResult;update(true);}
+    }
+}
 void rasterCursor(Graphics&,const cursor::Shape&,float,float);
 void drawCursor(Graphics& g,const cursor::Shape& shape,float x,float y,int id){
     if(id<0){rasterCursor(g,shape,x,y);return;}
@@ -213,8 +251,13 @@ void pointer(Graphics& g,POINT pos,double t){
 void rasterCursor(Graphics& g,const cursor::Shape& shape,float x,float y){
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     for(int pass=0;pass<2;pass++){
-        float r=shape.radius+(pass?0:shape.rim);
-        SolidBrush brush(pass?Color(0,0,0):Color(255,255,255));
+        float weight=shape.dotWeight;
+        float r=shape.styledRadius(float(dotStyle::diameter))+(pass?0:shape.rim);
+        auto rgb=dotStyle::color;
+        Color fill(BYTE(weight*GetRValue(rgb)),BYTE(weight*GetGValue(rgb)),BYTE(weight*GetBValue(rgb)));
+        bool light=299*GetRValue(rgb)+587*GetGValue(rgb)+114*GetBValue(rgb)>165000;
+        BYTE edge=BYTE(255-(light?215*weight:0));
+        SolidBrush brush(pass?fill:Color(edge,edge,edge));
         GraphicsPath path(FillModeWinding);
         for(auto& row:shape.rows)for(auto& span:row.spans){
             float a=x+span.left,b=x+span.right,top=y+row.y-r;
@@ -376,6 +419,17 @@ void paint(HWND h){
             g.DrawString(text,-1,&font,RectF(x,y,w,40),&format,&ink);
         };
         g.DrawString(L"PetCursor",-1,&title,PointF(30,27),&ink);
+        g.DrawString(ui(L"圆点",L"Dot"),-1,&font,RectF(178,22,48,40),&format,&ink);
+        SolidBrush swatch(Color(GetRValue(dotStyle::color),GetGValue(dotStyle::color),GetBValue(dotStyle::color)));
+        g.FillEllipse(&white,230,24,36,36);
+        g.FillEllipse(&swatch,234,28,28,28);
+        int thumb=302+6*(dotStyle::diameter-4);
+        g.FillRectangle(&white,302,39,120,6);
+        g.FillRectangle(&gold,302,39,thumb-302,6);
+        g.FillEllipse(&ink,thumb-8,34,16,16);
+        g.FillEllipse(&white,thumb-5,37,10,10);
+        rasterCursor(g,cursor::glyphs[0].shape,454,42);
+        button(477,22,66,ui(L"重置",L"Reset"),false);
         button(555,22,130,audio::audible?ui(L"音效已开启",L"Sound On"):ui(L"音效已关闭",L"Sound Off"),audio::audible);
         button(700,22,210,pets[coat],true);
         g.FillEllipse(&white,75,354,342,118);
@@ -409,6 +463,14 @@ void paint(HWND h){
 }
 void choose(int x,int y){
     auto hit=[&](int a,int b,int w){return x>=a&&x<a+w&&y>=b&&y<b+40;};
+    if(hit(228,22,40)){dotStyle::pick();return;}
+    if(hit(290,22,145)){
+        SetCapture(preview);
+        dotStyle::dragging=true;
+        dotStyle::drag(x);
+        return;
+    }
+    if(hit(477,22,66)){dotStyle::diameter=10;dotStyle::color=0;dotStyle::update(true);return;}
     if(hit(555,22,130))audio::toggle();
     if(hit(700,22,210)){
         POINT p;GetCursorPos(&p);
@@ -463,6 +525,15 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         prev=t;return 0;
     }
     case WM_PAINT:if(h==preview){paint(h);return 0;}break;
+    case WM_MOUSEMOVE:
+        if(h==preview&&dotStyle::dragging)dotStyle::drag(short(LOWORD(l)));
+        break;
+    case WM_LBUTTONUP:
+        if(h==preview&&dotStyle::dragging){dotStyle::drag(short(LOWORD(l)));ReleaseCapture();}
+        break;
+    case WM_CAPTURECHANGED:
+        if(h==preview&&dotStyle::dragging){dotStyle::dragging=false;dotStyle::update(true);}
+        break;
     case WM_LBUTTONDOWN:if(h==preview)choose(LOWORD(l),HIWORD(l));return 0;
     case WM_CLOSE:if(h==preview){audio::stop();ShowWindow(h,SW_HIDE);}else PostQuitMessage(0);return 0;
     case WM_ENDSESSION:if(w&&changed)restore();break;
@@ -475,7 +546,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     if(!mutex||GetLastError()==ERROR_ALREADY_EXISTS)return 0;
     DWORD pet=0,lengthPet=sizeof pet;
     if(RegGetValueW(HKEY_CURRENT_USER,audio::key,L"Pet",RRF_RT_REG_DWORD,nullptr,&pet,&lengthPet)==ERROR_SUCCESS&&pet<12)coat=pet;
-    audio::load();updates::init();
+    audio::load();dotStyle::load();updates::init();
     SetProcessDPIAware();
     if(GetModuleFileNameW(nullptr,exe,MAX_PATH)>=MAX_PATH)return 1;
     swprintf(quoted,MAX_PATH+4,L"\"%ls\"",exe);

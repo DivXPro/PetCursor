@@ -69,12 +69,50 @@ final class CursorGlyph {
     }
 }
 
+struct DotStyle: Equatable {
+    static var current: DotStyle = {
+        let defaults = UserDefaults.standard
+        let size = defaults.object(forKey: "dotDiameter") as? Int ?? 10
+        return DotStyle(rgb: defaults.integer(forKey: "dotColor"), diameter: min(24, max(4, size)))
+    }()
+
+    var rgb = 0
+    var diameter = 10
+
+    func color(weight: CGFloat = 1) -> NSColor {
+        let scale = weight / 255
+        return NSColor(srgbRed: CGFloat((rgb >> 16) & 255) * scale,
+                       green: CGFloat((rgb >> 8) & 255) * scale,
+                       blue: CGFloat(rgb & 255) * scale, alpha: 1)
+    }
+
+    func outline(weight: CGFloat) -> NSColor {
+        let brightness = 299 * ((rgb >> 16) & 255) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255)
+        return NSColor(white: brightness > 165000 ? 1 - weight * 215 / 255 : 1, alpha: 1)
+    }
+
+    static func apply(_ color: NSColor, diameter: Int) {
+        guard let c = color.usingColorSpace(.sRGB) else { return }
+        func byte(_ value: CGFloat) -> Int { Int((255 * min(1, max(0, value))).rounded()) }
+        let rgb = (byte(c.redComponent) << 16) | (byte(c.greenComponent) << 8) | byte(c.blueComponent)
+        current = DotStyle(rgb: rgb, diameter: diameter)
+        UserDefaults.standard.set(rgb, forKey: "dotColor")
+        UserDefaults.standard.set(diameter, forKey: "dotDiameter")
+    }
+}
+
 struct CursorFrame: Equatable {
+    private let style = DotStyle.current
     let point: CGPoint
     let shape: CursorShape
 
+    init(point: CGPoint, shape: CursorShape) {
+        self.point = point
+        self.shape = shape
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.point == rhs.point && lhs.shape === rhs.shape
+        lhs.point == rhs.point && lhs.shape === rhs.shape && lhs.style == rhs.style
     }
 
     func draw(in context: CGContext) {
@@ -82,7 +120,10 @@ struct CursorFrame: Equatable {
         defer { context.restoreGState() }
         context.translateBy(x: point.x, y: point.y)
         context.setLineCap(.round)
-        for (color, width) in [(NSColor.white, shape.radius + shape.rim), (.black, shape.radius)] {
+        let radius = shape.styledRadius(diameter: CGFloat(style.diameter))
+        let fill = style.color(weight: shape.dotWeight)
+        let outline = style.outline(weight: shape.dotWeight)
+        for (color, width) in [(outline, radius + shape.rim), (fill, radius)] {
             context.setStrokeColor(color.cgColor)
             context.setLineWidth(2 * width)
             context.addPath(shape.path)
