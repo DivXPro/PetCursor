@@ -13,7 +13,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Artwork/Cat.icns "$app/Contents/Resources/Cat.icns"
 exe="$app/Contents/MacOS/PetCursor"
 lipo -create "$arm/PetCursor" "$intel/PetCursor" -output "$exe"
-lipo -verify_arch arm64 x86_64 "$exe"
+lipo "$exe" -verify_arch arm64 x86_64
 ditto "$arm/PetCursor_PetCursor.bundle" "$app/Contents/Resources/PetCursor_PetCursor.bundle"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
