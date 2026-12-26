@@ -65,6 +65,27 @@ struct Projection {
     }
 };
 
+// Offset of the projected paw within the rendered image, in rig units.
+struct PawContact {
+    float x=0,y=0,weight=0;
+    static PawContact from(const Bone* bones,size_t count,int clip,float seconds){
+        if(clip<8||clip>10)return {};
+        auto smooth=[](float t){t=std::clamp(t,0.f,1.f);return t*t*(3-2*t);};
+        float weight=smooth((seconds-.05f)/.05f)*(1-smooth((seconds-.25f)/.05f));
+        if(weight==0)return {};
+        // The first two paw capsules in the exported rig are left and right.
+        PointF paws[2];
+        int n=0;
+        for(size_t i=0;i<count&&n<2;i++){
+            auto& b=bones[i];
+            if(b.info.x==7)paws[n++]=PointF((b.a.x+b.b.x)*.5f,220-(b.a.y+b.b.y)*.5f);
+        }
+        if(n<2)return {};
+        auto a=paws[clip==9?1:0],b=paws[clip==8?0:1];
+        return {(a.X+b.X)*.5f,(a.Y+b.Y)*.5f,weight};
+    }
+};
+
 struct GPU {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
@@ -80,6 +101,7 @@ struct GPU {
         ComPtr<ID3D11RenderTargetView> view;
         int w=0,h=0;
         int pending=-1,visible=-1;
+        PawContact pendingPaw,visiblePaw;
         std::vector<BYTE> pixels;
     } targets[3];
     bool init(){
@@ -142,7 +164,7 @@ struct GPU {
         t.w=w;t.h=h;
         return true;
     }
-    bool render(Graphics& g,int pet,int clip,float angle,float phase,int x,int y,int w,int h){
+    bool render(Graphics& g,int pet,int clip,float angle,float phase,int x,int y,int w,int h,const POINT* target){
         auto& other=atlas.leftTracks[pet][clip];
         auto& track=cosf(angle)<0&&!other.empty()?other:atlas.tracks[pet][clip];
         float sample=std::clamp(phase,0.f,1.f)*atlas.clips[clip].count;
@@ -180,22 +202,29 @@ struct GPU {
         auto& t=targets[kind];
         if(!prepare(t,width,height))return false;
         float scale=w/288.f;
-        auto composite=[&](BYTE* bytes,int stride){
+        auto paw=PawContact::from(bones,a.bones.size(),clip,phase*atlas.clips[clip].duration);
+        auto composite=[&](BYTE* bytes,int stride,PawContact contact){
             Bitmap image(width,height,stride,PixelFormat32bppPARGB,bytes);
-            g.DrawImage(&image,x+w*.5f-120*scale,y+h*128.f/168-162*scale,240*scale,220*scale);
+            float ox=x+w*.5f-120*scale,oy=y+h*128.f/168-162*scale;
+            if(target){
+                ox+=(target->x-contact.x*scale-ox)*contact.weight;
+                oy+=(target->y-contact.y*scale-oy)*contact.weight;
+            }
+            g.DrawImage(&image,ox,oy,240*scale,220*scale);
         };
         bool async=nonblocking&&kind==0;
         if(async&&t.pending>=0){
             D3D11_MAPPED_SUBRESOURCE map;
             HRESULT hr=ctx->Map(t.readback.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&map);
             if(hr==DXGI_ERROR_WAS_STILL_DRAWING){
-                if(t.visible==pet)composite(t.pixels.data(),width*4);
+                if(t.visible==pet)composite(t.pixels.data(),width*4,t.visiblePaw);
                 return true;
             }
             if(FAILED(hr))return false;
             t.pixels.resize(width*height*4);
             for(int row=0;row<height;row++)memcpy(t.pixels.data()+row*width*4,(BYTE*)map.pData+row*map.RowPitch,width*4);
             ctx->Unmap(t.readback.Get(),0);
+            t.visiblePaw=t.pendingPaw;
             t.visible=t.pending;t.pending=-1;completed++;
         }
         u.view.x=width/240.f;u.view.y=float(height);
@@ -213,13 +242,14 @@ struct GPU {
         ctx->CopyResource(t.readback.Get(),t.color.Get());
         if(async){
             ctx->Flush();
+            t.pendingPaw=paw;
             t.pending=pet;
-            if(t.visible==pet)composite(t.pixels.data(),width*4);
+            if(t.visible==pet)composite(t.pixels.data(),width*4,t.visiblePaw);
             return true;
         }
         D3D11_MAPPED_SUBRESOURCE map;
         if(FAILED(ctx->Map(t.readback.Get(),0,D3D11_MAP_READ,0,&map)))return false;
-        composite((BYTE*)map.pData,map.RowPitch);
+        composite((BYTE*)map.pData,map.RowPitch,paw);
         ctx->Unmap(t.readback.Get(),0);
         return true;
     }

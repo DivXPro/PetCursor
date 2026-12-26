@@ -9,6 +9,19 @@ int main(){
     audio::audible=false;
     REQUIRE(gpu.init());
     printf("D3D11 software=%d\n",gpu.software);
+    // Deliberately offset the follower. At impact the paw must cover the hotspot.
+    POINT target={W/2,H/2};
+    for(int clip=8;clip<=10;clip++)for(int dir=0;dir<8;dir++){
+        Bitmap frame(W,H,PixelFormat32bppPARGB);
+        {
+            Graphics g(&frame);
+            g.Clear(Color(0,0,0,0));
+            drawPet(g,clip,dir,0,40,65,192,168,float(dir*pi/4),.16f/atlas.clips[clip].duration,&target);
+        }
+        Color pixel;
+        REQUIRE(!renderFailed&&frame.GetPixel(target.x,target.y,&pixel)==Ok&&pixel.GetA()>200);
+    }
+    printf("24 paw contact checks passed\n");
     std::vector<double> times;
     unsigned directions=0;
     for(int pet=0;pet<12;pet++){

@@ -29,7 +29,7 @@ int coat=0,selected=1,direction=6;
 
 void restore();
 bool renderFailed=false;
-void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h,float heading=NAN,float phase=NAN){
+void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h,float heading=NAN,float phase=NAN,const POINT* target=nullptr){
     if(!std::isfinite(heading))heading=(dir-2)*pi/4;
     if(!std::isfinite(phase))phase=float(index)/atlas.clips[clip].count;
     if(coat==11){
@@ -69,7 +69,7 @@ void drawPet(Graphics& g,int clip,int dir,int index,int x,int y,int w,int h,floa
         g.ScaleTransform(sx,sy);
         g.DrawImage(atlas.frog.get(),-39.f,spin?-39.f:-62.4f,78.f,78.f);
         g.Restore(state);
-    }else if(!gpu.render(g,coat,clip,heading,phase,x,y,w,h)){
+    }else if(!gpu.render(g,coat,clip,heading,phase,x,y,w,h,target)){
         renderFailed=true;
         if(changed){restore();changed=false;}
         PostQuitMessage(1);
@@ -236,7 +236,7 @@ void drawCursor(Graphics& g,const cursor::Shape& shape,float x,float y,int id){
     }
     g.DrawImage(image,int(x)-40,int(y)-40,80,80);
 }
-void pointer(Graphics& g,POINT pos,double t){
+void pointer(Graphics& g,POINT pos,double t,POINT& target){
     if(!changed)return;
     CURSORINFO info={sizeof(CURSORINFO)};
     if(!GetCursorInfo(&info)){restore();changed=false;return;}
@@ -245,8 +245,8 @@ void pointer(Graphics& g,POINT pos,double t){
     while(i<cursorCount&&handles[i]!=info.hCursor)i++;
     if(i==cursorCount){transition.target=nullptr;return;}
     auto& shape=transition.step(cursor::glyphs[i],t,!animate);
-    float x=info.ptScreenPos.x-pos.x,y=info.ptScreenPos.y-pos.y;
-    drawCursor(g,shape,x,y,transition.duration==0?int(i):-1);
+    target={info.ptScreenPos.x-pos.x,info.ptScreenPos.y-pos.y};
+    drawCursor(g,shape,float(target.x),float(target.y),transition.duration==0?int(i):-1);
 }
 void rasterCursor(Graphics& g,const cursor::Shape& shape,float x,float y){
     g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -307,7 +307,7 @@ struct Motion {
             y+=(p.y-y-cos(yaw)*9.24+1)*align;
         }
         auto c=atlas.clips[clip];
-        phase=fmod(phase+dt,c.duration);
+        phase=clip>=8&&clip<=10?t-click:fmod(phase+dt,c.duration);
         index=int(phase*c.count/c.duration)%c.count;
     }
 } motion;
@@ -335,8 +335,9 @@ struct Surface {
         {
             Bitmap frame(W,H,W*4,PixelFormat32bppPARGB,(BYTE*)bits);
             Graphics g(&frame);g.Clear(Color(0,0,0,0));
-            pointer(g,pos,time);
-            drawPet(g,motion.clip,motion.dir,motion.index,int(lround(motion.x))-pos.x-96,int(lround(motion.y))-pos.y-128,192,168,motion.yaw-pi/2,motion.phase/atlas.clips[motion.clip].duration);
+            POINT target={p.x-pos.x,p.y-pos.y};
+            pointer(g,pos,time,target);
+            drawPet(g,motion.clip,motion.dir,motion.index,int(lround(motion.x))-pos.x-96,int(lround(motion.y))-pos.y-128,192,168,motion.yaw-pi/2,motion.phase/atlas.clips[motion.clip].duration,&target);
         }
 
         SIZE size={W,H};
